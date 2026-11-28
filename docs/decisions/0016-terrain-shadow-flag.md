@@ -1,6 +1,6 @@
 # 0016 — Terrain-shadow flag: per-scene geometry, share of valid observations, and what it did here
 
-- **Status:** proposed (the owner approved recommendations D3, D5 and D6 of docs/plans/M1.3.md on 2026-11-03; this text awaits sign-off)
+- **Status:** accepted by the owner on 2026-11-28 (recommendations D3, D5 and D6 of docs/plans/M1.3.md approved 2026-11-03)
 - **Date:** 2026-11-03
 - **Task:** M1.3
 
