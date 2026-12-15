@@ -25,20 +25,33 @@ Options considered (plan D4): (A) WorldCover tree union an early-period high-NBR
 ## Decision
 
 1. **Definition (staged A).** `forest_start = WorldCover tree (2020 union 2021, at least one tree pixel in the 30 m cell) union early_forest`, evaluated on the 30 m Landsat grid of M1.5.
-   - `WorldCover tree` is the "any" union of ADR 0017 (88.15 % of AOI cells; 10 m pixel union 77.33 %). Inclusion errors are cheap here: a pixel wrongly kept only adds a candidate whose drop must still pass the M1.6 magnitude test.
+   - `WorldCover tree` is the "any" union of ADR 0017. On the nested S2 30 m grid with pixel counts it covers 88.15 % of AOI cells (10 m pixel union 77.33 %; for comparison only, the majority union is 77.72 % and is **not** the rule).
+     **On the Landsat grid** the cell fraction comes from `tree_fraction_native` (area average), and "any" is defined as **fraction > 0 in 2020 or 2021** (the approved D4 wording). For 2021 alone this covers 87.68 % of the 110,889 Landsat cells with the
+     centre inside the AOI (86.97 % at fraction > 0.01; majority 72.01 %, all 49.80 %; ADR 0017 §4), more than the 83.58 % of the nested count rule because sliver overlaps (a native pixel touching a cell by a small fraction of its area) count.
+     Whether to use an epsilon instead of 0 (for example > 0.01) is an **open question for the owner**; fraction > 0 is the recommendation, the more inclusive choice, and costs 0.7 points of cells here.
+   - **What "any" costs (measured, nested grid, 10 m pixels inside the AOI; `any_union_cost` in `run_summary.json`).** The WorldCover side removes 11.85 % of the AOI (pixels outside every union cell). It keeps, inside union cells:
+     59.34 % of the 2021 grassland pixels (22.11 % of the AOI), 56.19 % of the 2021 cropland pixels (2.40 %), 59.44 % of the 2021 built-up pixels (4.17 %), and **47.91 % of the pixels that are grassland in both years** (15.78 % of the AOI).
+     So the WorldCover side is generous, not "cheap": about half of the long-standing grass and well over half of the crop and built-up pixels pass it, because "any" keeps every cell with a single tree pixel.
+     Those pixels are false positives for forest_start unless the early-period component or M1.6's checks reject them. Sources M1.6 must handle: patana burning (a fire scar looks like a stand opening), tea pruning and plucking cycles
+     (tea is tree class and its NBR swings with the cycle), market-garden and crop cycles (class 40: harvest and fallow look like drops), and construction (built-up 2.77 to 4.17 % between the two versions). **Many of these are large blocks, not noise:**
+     the grass-in-both-years pixels kept by the union form 6,097 8-connected blocks, 277 of them at least 50 pixels (0.5 ha at 10 m, the FAO area; the M1.7 minimum patch is not yet decided) holding 30.61 % of the kept pixels, so a minimum patch size alone will not remove them.
    - `early_forest` is a Landsat component from the M1.5 baseline composite (annual record from 2000, ADR 0011; or 1994-1997 under the gap-tolerant option, if the owner chooses it): pixels whose early-period vegetation index is in the forest range. **No NBR (or NDVI/NDMI) value is set in M1.4**;
-     M1.6 derives it from the distribution of the baseline index (for example from separation between pixels that are WorldCover tree in both years and pixels that are grass in both) and records it in its own ADR. Until then the threshold is a provisional assumption: unset.
+     M1.6 derives it from the distribution of the baseline index and records it in its own ADR. Until then the threshold is a provisional assumption: unset.
+     **Caveat for that derivation:** separating "tree in both years" from "grass in both years" uses end-of-period labels, which biases the threshold: tea (class 10, expected to be tree or shrub by definition) sits in the tree group, and stands opened before 2020
+     (class 30 now, forest in the early record) sit in the grass group, so the labelled groups are contaminated in exactly the direction that matters. Treat such a threshold as a starting point and check it against M1.10 field points.
 2. **Circularity guards (fixed now, applied in M1.6).** Selecting pixels on a noisy high NBR baseline and then looking for NBR drops produces spurious later "drops" (regression to the mean). So:
    - the baseline is a multi-year median, not one year;
    - the baseline years are excluded from the drop search;
-   - the selection may use NDMI or NDVI instead of NBR when the drop is searched in NBR.
+   - the selection may use a different index than the one the drop is searched in. NDVI is the better independent swap: NDMI shares its NIR/SWIR1 noise with NBR (NIR and SWIR2), so it is only partly independent.
 3. **Reporting.** M1.6 reports every disturbance result with and without each component (WorldCover union only, early_forest only, both) and with and without the terrain-shadow flag (ADR 0016).
-4. **Not used as the mask:** ALOS FNF is a cross-check only (independent, SAR), not an input, because its year-to-year forest share is noisy (61.40 % in 2017, 67.91 % in 2020). TMF and Hansen GFC are not used (above).
+4. **Not used as the mask:** ALOS FNF is a cross-check only (independent, SAR), not an input, because its year-to-year forest share is noisy (61.40 % in 2017, 58.50 % in 2018, 59.74 % in 2019, 67.91 % in 2020). TMF and Hansen GFC are not used (above).
 5. **M1.4 itself removes nothing.** `outputs/M1.4/tree_mask_*.tif` describe 2020/2021; they are inputs to this definition, not masks applied to M1.2/M1.3 products. Tea inside the tree class stays inside it until Module B or M1.10 field points separate it.
 
 ## Consequences
 
-- The mask is deliberately generous at the WorldCover side (88.15 % of cells) and relies on M1.6's magnitude threshold and M1.7's minimum patch (the 0.5 ha FAO area, 50 pixels at 10 m, about 5.6 Landsat pixels) to reject false candidates.
-- Stands opened before the baseline years of the Landsat record, and never forest in 2020/2021, are invisible to this mask; pixels grassland in both WorldCover years and low in early NBR are treated as non-forest. M1.10 field points are the check.
+- The mask is deliberately generous at the WorldCover side (88.15 % of nested cells, 87.68 % of Landsat cells for 2021 alone; it removes 11.85 % of the AOI) and relies on the rest of M1.6 and M1.7 to reject false candidates. A magnitude threshold on a drop does not distinguish a
+  burn, pruning or harvest from an opening, and a minimum patch (the 0.5 ha FAO area is 50 pixels at 10 m, about 5.6 Landsat pixels) does not remove the 277 large grass-in-both-years blocks (see Decision 1). M1.6 must test recovery behaviour and report with and without each component.
+- Stands opened before the baseline years of the Landsat record, and never forest in 2020/2021, are invisible to this mask; pixels grassland in both WorldCover years are treated as non-forest **only if they fall outside every union cell**. At 30 m the union keeps 47.91 % of them (inside cells with at least one tree pixel), whatever their early NBR; the early-period
+  component adds forest, it never removes pixels the WorldCover side admitted. The other 52.09 % are non-forest unless the early component admits them. M1.10 field points are the check.
 - The mask is only as good as the early-period component, which does not exist until M1.5 delivers the baseline composite: ADR 0018 stays "proposed" with the threshold open until M1.6 can derive it from data.
 - Revisit if the owner approves JRC TMF or Hansen GFC as an additional source (each would need its own ADR and an ADR 0001 amendment), or if M1.6's with/without comparison shows the early component dominates the result.
