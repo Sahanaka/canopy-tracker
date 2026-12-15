@@ -40,6 +40,7 @@ WC_CLASSES: dict[int, str] = {
 WC_ASSET = "map"
 FNF_COLLECTION = "alos-fnf-mosaic"
 FNF_ASSET = "C"
+FNF_YEARS = (2017, 2018, 2019, 2020)  # v2.0.0 4-class files; 2015-2016 use another path/coding
 WC_VERSION: dict[int, str] = {2020: "1.0.0", 2021: "2.0.0"}  # `esa_worldcover:product_version`
 TREE = 10
 # Minimum tree pixels out of factor**2 = 9 for a full 30 m cell (ADR 0017); partial cells use
@@ -255,6 +256,11 @@ def fnf_item(
     """Return the unsigned ALOS FNF mosaic item of `year` (2017-2020 are readable) over the AOI."""
     from highland.stac import open_client
 
+    if year not in FNF_YEARS:
+        raise ValueError(
+            f"ALOS FNF year {year} is not supported: only {FNF_YEARS} (4-class v2.0.0 coding) "
+            "are readable; the 2015-2016 items return HTTP 404 and may use the 3-class coding."
+        )
     client = client or open_client()
     items = list(client.search(collections=[FNF_COLLECTION], bbox=_bbox(aoi)).items())
     hit = [i for i in items if i.datetime is not None and i.datetime.year == year]
@@ -296,7 +302,12 @@ def load_worldcover(item: pystac.Item, geobox: GeoBox, asset: str = WC_ASSET) ->
 
 def load_fnf(item: pystac.Item, geobox: GeoBox) -> xr.DataArray:
     """Load ALOS forest/non-forest codes (uint8: 1-2 forest, 3 non-forest, 4 water), nearest."""
+    if "/v200/" not in item.assets[FNF_ASSET].href:
+        raise ValueError(f"{item.id}: not a v2.0.0 (4-class) ALOS FNF file; refusing to read.")
     da = _load_classes(item, FNF_ASSET, geobox)
+    bad = set(np.unique(da.values).tolist()) - {0, *FNF_CLASSES}
+    if bad:
+        raise ValueError(f"{item.id}: unexpected ALOS FNF codes {sorted(bad)}.")
     da.attrs.update({"source": item.id})
     return da
 

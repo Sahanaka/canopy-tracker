@@ -31,7 +31,7 @@ ADR15_CORNER = (489180.0, 758070.0)
 ADR15_SHAPE_10M = (1001, 1001)
 ADR15_SHAPE_30M = (334, 334)
 GRID_SEARCH = ("2023-06-01", "2023-06-12")  # a short S2 search only to read the M1.2 grid
-FNF_YEARS = (2017, 2020)  # 2015-2016 hrefs return HTTP 404 (docs/plans/M1.4.md, Step 0)
+FNF_YEARS = L.FNF_YEARS  # 2015-2016 hrefs return HTTP 404 (docs/plans/M1.4.md, Step 0)
 S2_CHECK = ("FIM", 2021)  # clearest window, ADR 0011
 RULES = ("any", "majority", "all")
 CHOSEN_RULE = "majority"  # ADR 0017 (D3b)
@@ -117,7 +117,9 @@ def nearest_coverage(item: Any, geobox: Any) -> dict[str, float]:
     href = planetary_computer.sign(item).assets[L.WC_ASSET].href
     with rasterio.open(href) as src:
         b = transform_bounds(str(geobox.crs), src.crs, *geobox.boundingbox.bbox)
-        win = from_bounds(*b, src.transform).round_offsets().round_lengths()
+        px = abs(src.transform.a)
+        b = (b[0] - 2 * px, b[1] - 2 * px, b[2] + 2 * px, b[3] + 2 * px)  # cover every target pixel
+        win = from_bounds(*b, src.transform).round_offsets(op="floor").round_lengths(op="ceil")
         tr = src.window_transform(win)
         ids = np.arange(win.height * win.width, dtype=np.float32).reshape(win.height, win.width)
         crs = src.crs
@@ -139,6 +141,79 @@ def nearest_coverage(item: Any, geobox: Any) -> dict[str, float]:
         "native_pixels_read": int(read),
         "share_read": read / ids.size,
         "target_pixels": int(hit.size),
+    }
+
+
+def any_union_cost(
+    cls10: dict[int, NDArray], inside: NDArray[np.bool_], union10: NDArray[np.bool_]
+) -> dict[str, Any]:
+    """Return what the 'any' union (2020 or 2021, 30 m cells) keeps of non-forest pixels (0-1).
+
+    `union10` is the union mask replicated to 10 m. Reports, for 2021 grass, crop, built-up and
+    for grass in both years, the share inside union cells, the AOI share outside them, and how
+    much of the grass-in-both pixels inside union cells lies in 8-connected blocks of >= 50 pixels
+    (0.5 ha at 10 m, the FAO area; the M1.7 minimum patch is not yet decided).
+    """
+    from highland.terrain_checks import label_components
+
+    c20, c21 = cls10[2020], cls10[2021]
+    out: dict[str, Any] = {"aoi_outside_union": float((~union10)[inside].mean())}
+    sets = {
+        "grass_2021": c21 == 30,
+        "crop_2021": c21 == 40,
+        "built_2021": c21 == 50,
+        "grass_both": (c20 == 30) & (c21 == 30),
+    }
+    for k, m in sets.items():
+        m = m & inside
+        out[k] = {
+            "aoi_share": float(m.sum() / inside.sum()),
+            "inside_union": float((m & union10).sum() / m.sum()),
+        }
+    kept = sets["grass_both"] & inside & union10
+    comps = label_components(kept)
+    big = sum(len(c) for c in comps if len(c) >= 50)
+    out["grass_both_kept_blocks"] = {
+        "n_blocks": len(comps),
+        "n_blocks_ge_50px": sum(1 for c in comps if len(c) >= 50),
+        "share_of_kept_pixels_in_blocks_ge_50px": big / max(int(kept.sum()), 1),
+    }
+    return out
+
+
+def landsat_grid_rules(
+    aoi: Any, items: dict[int, Any], coarse: Any, frac_counts: dict[int, NDArray], native21: NDArray
+) -> dict[str, Any]:
+    """Return 2021 tree-rule shares on the real Landsat 30 m grid (not nested) and flip shares.
+
+    Fractions come from `tree_fraction_native` (area average). 'any' is fraction > 0 (and > 0.01),
+    'majority' > 0.5, 'all' >= 0.999; cells are those whose centre is inside the AOI. Also gives
+    the share of nested-grid cells (AOI weight > 0) whose majority flips between the count
+    fraction and the native-area fraction.
+    """
+    from highland.inventory import aoi_inside_mask
+
+    ls = stac.search_items(stac.LANDSAT_COLLECTION, aoi, "2023-06-01", "2023-06-30")
+    gb = stac.aoi_geobox(aoi, ls[:1], "landsat")
+    f = L.tree_fraction_native(items[2021], gb)
+    ins = aoi_inside_mask(aoi, gb) & np.isfinite(f)
+    v = f[ins]
+    ok = np.isfinite(native21) & np.isfinite(frac_counts[2021])
+    flips = ((native21 > 0.5) != (frac_counts[2021] > 0.5))[ok]
+    return {
+        "grid_shape": list(gb.shape),
+        "grid_corner": [float(gb.transform.c), float(gb.transform.f)],
+        "n_cells": int(ins.sum()),
+        "any_gt0": float((v > 0).mean()),
+        "any_gt_0.01": float((v > 0.01).mean()),
+        "majority": float((v > 0.5).mean()),
+        "all": float((v >= 0.999).mean()),
+        "mean_fraction": float(v.mean()),
+        "nested_majority_flip_share": float(flips.mean()),
+        "nested_native_vs_counts_any_gt0": [
+            float((native21[ok] > 0).mean()),
+            float((frac_counts[2021][ok] > 0).mean()),
+        ],
     }
 
 
@@ -398,6 +473,13 @@ def run_all(
         "majority_2021": float(w30[maj21].sum() / den),
         "any_union_not_majority_2021": float(w30[(any20 | any21) & ~maj21].sum() / den),
     }
+
+    t0 = time.time()
+    res["any_union_cost"] = any_union_cost(
+        cls10, inside10, T.to_fine(any20 | any21, 3, (1001, 1001))
+    )
+    res["landsat_grid"] = landsat_grid_rules(aoi, items, coarse, frac, native21)
+    _timed(timings, "union_cost_landsat_grid", t0)
 
     # ---- input quality -----------------------------------------------------------------------
     t0 = time.time()

@@ -237,3 +237,63 @@ def test_long_table_roundtrip() -> None:
         "col_code",
         "year",
     }
+
+
+def _write_native(path, native: np.ndarray, lon0: float, lat0: float) -> None:
+    import rasterio
+    from affine import Affine
+
+    with rasterio.open(
+        path, "w", driver="GTiff", height=native.shape[0], width=native.shape[1], count=1,
+        dtype="uint8", crs="EPSG:4326", transform=Affine(1 / 12000, 0, lon0, 0, -1 / 12000, lat0),
+        nodata=0,
+    ) as dst:  # fmt: skip
+        dst.write(native, 1)
+
+
+def test_tree_fraction_native_half_pixel_shift(tmp_path) -> None:
+    """A target grid shifted by half a native pixel averages two columns: tree / valid = 0.5."""
+    from affine import Affine
+    from odc.geo.geobox import GeoBox
+
+    native = np.tile(np.array([10, 30], dtype=np.uint8), (24, 20))  # columns alternate tree / grass
+    _write_native(tmp_path / "wc.tif", native, 80.9, 6.9)
+    px = 1 / 12000
+    shifted = GeoBox((8, 10), Affine(px, 0, 80.9 + 4.5 * px, 0, -px, 6.9 - 4.0 * px), "EPSG:4326")
+    got = L.tree_fraction_native(_fake_item("shift", "2.0.0", str(tmp_path / "wc.tif")), shifted)
+    assert np.allclose(got, 0.5, atol=1e-4)
+    # a quarter-pixel shift gives 0.75 / 0.25 on alternating columns (known area weights)
+    q = GeoBox((8, 10), Affine(px, 0, 80.9 + 4.25 * px, 0, -px, 6.9 - 4.0 * px), "EPSG:4326")
+    g = L.tree_fraction_native(_fake_item("q", "2.0.0", str(tmp_path / "wc.tif")), q)
+    assert np.allclose(g[:, 0::2], 0.75, atol=1e-4) and np.allclose(g[:, 1::2], 0.25, atol=1e-4)
+
+
+def test_tree_fraction_native_reprojected_edge(tmp_path) -> None:
+    """On a 30 m UTM grid a vertical tree / grass edge gives the area share of each cell."""
+    from affine import Affine
+    from odc.geo.geobox import GeoBox
+    from pyproj import Transformer
+
+    lon0, lat0 = 80.95, 6.82
+    native = np.full((120, 120), 30, dtype=np.uint8)
+    native[:, :60] = 10  # tree west of lon0 + 60 px
+    _write_native(tmp_path / "wc.tif", native, lon0, lat0)
+    tf = Transformer.from_crs("EPSG:4326", "EPSG:32644", always_xy=True)
+    x_edge, y_mid = tf.transform(lon0 + 60 / 12000, lat0 - 60 / 12000)
+    x_left = np.floor((x_edge - 300) / 30) * 30
+    gb = GeoBox((20, 20), Affine(30.0, 0, x_left, 0, -30.0, y_mid + 300), "EPSG:32644")
+    got = L.tree_fraction_native(_fake_item("utm", "2.0.0", str(tmp_path / "wc.tif")), gb)
+    left = x_left + 30.0 * np.arange(20)
+    want = np.clip((x_edge - left) / 30.0, 0.0, 1.0)
+    assert np.isfinite(got).all()
+    assert np.abs(got - want[None, :]).max() < 0.05
+    assert ((got > 0.02) & (got < 0.98)).any()  # a straddling cell exists
+
+
+def test_fnf_year_and_coding_guards() -> None:
+    with pytest.raises(ValueError, match="not supported"):
+        L.fnf_item(2016, None)  # no network needed: rejected before the search
+    item = _fake_item("old", None, "https://x/alos_fnf_mosaic/N07E080_16_C_F02DAR.tif")
+    item.assets["C"] = item.assets["map"]
+    with pytest.raises(ValueError, match="4-class"):
+        L.load_fnf(item, None)
