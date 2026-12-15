@@ -1,6 +1,6 @@
 # 0017 — WorldCover on the 10 m and 30 m grids: version, resampling, 30 m aggregation rule
 
-- **Status:** proposed (recommendations D1, D2, D3, D5, D7 of docs/plans/M1.4.md approved by the owner on 2026-12-15; this ADR is accepted in a separate PR after sign-off)
+- **Status:** accepted by the owner on 2026-12-15 (recommendations D1, D2, D3, D5, D7 of docs/plans/M1.4.md)
 - **Date:** 2026-12-15
 - **Task:** M1.4
 

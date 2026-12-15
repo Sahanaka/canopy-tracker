@@ -1,6 +1,6 @@
 # 0018 — Start-of-period forest mask for disturbance analysis
 
-- **Status:** proposed (recommendation D4 of docs/plans/M1.4.md, staged option A, approved by the owner on 2026-12-15; accepted in a separate PR after sign-off). The early-period threshold is a **provisional assumption**: no value is set here.
+- **Status:** accepted by the owner on 2026-12-15 (recommendation D4 of docs/plans/M1.4.md, staged option A; "any" on the Landsat grid is fraction > 0, no epsilon). The early-period threshold is a **provisional assumption**: no value is set here.
 - **Date:** 2026-12-15
 - **Task:** M1.4
 
@@ -38,7 +38,7 @@ Options considered (plan D4): (A) WorldCover tree union an early-period high-NBR
 
      ("Union cells" is the share of Landsat cells with the centre inside the AOI; "AOI removed" is the share of AOI pixels outside every union cell; the AOI shares of the classes are 2021 grass 22.11 %, crop 2.40 %, built-up 4.17 %, grass in both years 15.78 %.)
      The epsilon matters for the pixels that are the problem, not only for the cell share: 0 against 0.01 moves union cells by 0.56 points but grass-in-both-years kept by 2.25 points (61.72 against 59.47 %), and 0.1 removes 3.8 points more of the AOI and cuts it to 46.66 %.
-     Fraction > 0 is the recommendation and the more inclusive choice; whether to use an epsilon (0.01 or 0.1) is an **open question for the owner**.
+     Fraction > 0 is the more inclusive choice; the owner accepted it on 2026-12-15 with **no epsilon**, so "any" on the Landsat grid means tree fraction > 0.
      So the WorldCover side is generous, not "cheap": under the rule as defined (epsilon 0) it removes only 8.63 % of the AOI and keeps about 62 % of the long-standing grass and about 68-73 % of the crop and built-up pixels, because a sliver of a single tree pixel admits a cell.
      Those pixels are false positives for forest_start unless the early-period component or M1.6's checks reject them. Sources M1.6 must handle: patana burning (a fire scar looks like a stand opening), tea pruning and plucking cycles
      (tea is tree or shrub class and its NBR swings with the cycle), market-garden and crop cycles (class 40: harvest and fallow look like drops), and construction (built-up 2.77 to 4.17 % between the two versions). **Many of these are large blocks, not noise:**

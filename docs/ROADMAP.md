@@ -36,7 +36,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
   - Outputs in `outputs/M1.3/`; tests for slope/aspect on a synthetic plane.
   - Interactive 3D QA view: `highland.viz3d.drape()` drapes any AOI raster (true-colour composite, slope, terrain-shadow flag) over the DEM with PyVista in Jupyter; vertical exaggeration is a parameter (default 1×) and is printed on the view.
   - Static PNG snapshot of one 3D view saved to `outputs/M1.3/`; drape function tested on a synthetic DEM (mesh shape, CRS/extent match), no rendering in CI.
-- [ ] **M1.4 Land-cover mask** — `notebooks/04_landcover.ipynb`
+- [x] **M1.4 Land-cover mask** — `notebooks/04_landcover.ipynb`
   - ESA WorldCover (`esa-worldcover`, 2020/2021) tree-cover mask at 10 m and 30 m (30 m aggregation rule in an ADR); share of AOI per class reported.
   - ADR on the forest mask for disturbance analysis: WorldCover is a 2020/2021 snapshot, so stands opened before then must not be masked out (see CLAUDE.md "Land cover").
 - [ ] **M1.5 Landsat annual composites** — `notebooks/05_landsat_annual.ipynb`
