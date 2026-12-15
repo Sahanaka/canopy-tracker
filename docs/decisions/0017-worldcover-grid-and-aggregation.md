@@ -82,7 +82,7 @@ AOI = 1,000,000 pixels of 10 m (100 km^2). Class shares (% of valid pixels; clas
 - **Class by terrain (descriptive; the DEM is a DSM, ADR 0015)**, 30 m mode, quintile bands of the AOI (cell-weighted): elevation 1008.5 / 1195.8 / 1245.6 / 1282.4 / 1368.3 / 1772.7 m; tree share per band 69.4, 71.3, 73.4, 75.3, 71.0 %,
   grass 22.5, 18.4, 19.7, 21.6, 25.4 %; slope 0 / 8.54 / 12.99 / 17.36 / 23.04 / 61.15 degrees; tree share per band 60.5, 68.6, 73.7, 78.4, 79.1 %; the gentlest quintile has 9.4 % cropland and 8.2 % built-up.
   The DEM reproduces ADR 0015 (minimum 1008.46 m, maximum 1772.69 m, slope p01 1.45, median 15.13, p99 39.94 degrees). Water (class 80) is 0.111 % (1,110 pixels): the PUM notes mountain shadow can be mapped as water; not checked against a known lake here.
-- **Per-class Sentinel-2 index distributions** (FIM 2021 composite, 12 scenes, M1.2 settings, median 7 observations per pixel, items hash fcb7a08c...3ba7, not compared with the frozen M1.1 list; no terrain flag applied; **not independent**: WorldCover was trained on Sentinel-2 2020/21):
+- **Per-class Sentinel-2 index distributions** (FIM 2021 composite, 12 scenes, M1.2 settings, median 7 observations per pixel, items sha256 fcb7a08cbce7ee4659697433f77f710e894f9b037ad20d81eb0ba377c7e5ec3a, not compared with the frozen M1.1 list; no terrain flag applied; **not independent**: WorldCover was trained on Sentinel-2 2020/21):
   NDVI median tree 0.755 (p10 0.587, p90 0.831), grass 0.640 (0.453, 0.766), crop 0.576, built-up 0.387; NBR median tree 0.532, grass 0.420. Tree and grass overlap (grass p75 0.715 above tree p25 0.688), so one window's index cannot replace a classification.
 
 ## Consequences
