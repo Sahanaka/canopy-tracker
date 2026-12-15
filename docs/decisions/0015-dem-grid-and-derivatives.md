@@ -1,6 +1,6 @@
 # 0015 — Copernicus DEM, 30 m nested grid, Horn derivatives, horizon buffer
 
-- **Status:** proposed (the owner approved recommendations D1, D2, D4 and D7 of docs/plans/M1.3.md on 2026-11-03; this text awaits sign-off)
+- **Status:** accepted by the owner on 2026-11-28 (recommendations D1, D2, D4 and D7 of docs/plans/M1.3.md approved 2026-11-03)
 - **Date:** 2026-11-03
 - **Task:** M1.3
 

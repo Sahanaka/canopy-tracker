@@ -31,7 +31,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
   - Baseline-04.00 offset handled; SCL mask; median composites per window from the M1.1 ADR.
   - NDVI, EVI, NDMI, NBR per composite; GeoTIFFs (EPSG:32644, 10 m) in `outputs/M1.2/`.
   - Unit tests for offset correction, masking and each index on synthetic arrays.
-- [ ] **M1.3 Terrain** — `notebooks/03_terrain.ipynb`
+- [x] **M1.3 Terrain** — `notebooks/03_terrain.ipynb`
   - `cop-dem-glo-30` clipped to AOI; slope, aspect, hillshade; terrain-shadow flag for a given sun azimuth/elevation.
   - Outputs in `outputs/M1.3/`; tests for slope/aspect on a synthetic plane.
   - Interactive 3D QA view: `highland.viz3d.drape()` drapes any AOI raster (true-colour composite, slope, terrain-shadow flag) over the DEM with PyVista in Jupyter; vertical exaggeration is a parameter (default 1×) and is printed on the view.
