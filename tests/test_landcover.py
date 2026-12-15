@@ -207,3 +207,33 @@ def test_tree_fraction_native_matches_counts_on_nested_grid(tmp_path) -> None:
     both_nan = np.isnan(got) & np.isnan(want)
     assert np.allclose(got[~both_nan], want[~both_nan], atol=1e-5)
     assert (np.isnan(got) == np.isnan(want)).all()
+
+
+# ---- run helpers (offline) ------------------------------------------------------------------
+
+
+def test_weighted_quantile_and_class_by_band() -> None:
+    from highland import landcover_run as R
+
+    x = np.arange(10, dtype=float)
+    assert R.weighted_quantile(x, np.ones(10), [0.0, 1.0]).tolist() == [0.0, 9.0]
+    assert R.weighted_quantile(x, np.r_[np.zeros(5), np.ones(5)], [0.0])[0] == 5.0
+    cls = np.array([[10, 10], [30, 30]], dtype=np.uint8)
+    v = np.array([[1.0, 2.0], [3.0, 4.0]])
+    t = R.class_by_band(cls, v, np.ones((2, 2)), [1.0, 2.5, 4.0], "elev")
+    first = t[t.band_lo == 1.0].set_index("code").share
+    assert first[10] == 1.0 and 30 not in first.index
+    second = t[t.band_lo == 2.5].set_index("code").share
+    assert second[30] == pytest.approx(1.0)  # 3.0 and 4.0 (upper edge included in the last band)
+
+
+def test_long_table_roundtrip() -> None:
+    from highland import landcover_run as R
+
+    x = L.crosstab_shares(np.array([[10, 30]], np.uint8), np.array([[10, 10]], np.uint8))
+    lt = R.long_table(x, year=1)
+    assert lt.share.sum() == pytest.approx(1.0) and set(lt.columns) >= {
+        "row_code",
+        "col_code",
+        "year",
+    }
