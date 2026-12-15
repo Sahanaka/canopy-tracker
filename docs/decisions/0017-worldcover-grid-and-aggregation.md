@@ -1,0 +1,93 @@
+# 0017 — WorldCover on the 10 m and 30 m grids: version, resampling, 30 m aggregation rule
+
+- **Status:** proposed (recommendations D1, D2, D3, D5, D7 of docs/plans/M1.4.md approved by the owner on 2026-12-15; this ADR is accepted in a separate PR after sign-off)
+- **Date:** 2026-12-15
+- **Task:** M1.4
+
+## Context
+
+M1.4 puts ESA WorldCover on the M1.2 10 m grid and the M1.3 30 m nested grid (ADR 0015), gives a tree mask at both, and reports class shares for the AOI.
+`outputs/` is git-ignored, so every number below is reproduced here (source: `outputs/M1.4/run_summary.json` and the CSVs written by `python -m highland.landcover_run`).
+WorldCover is a **descriptor of 2020/2021**, not the disturbance mask: M1.4 removes no pixel from any M1.2/M1.3 product (ADR 0018 defines the start-of-period mask).
+
+Facts about the source (Planetary Computer `esa-worldcover`, read from the STAC items and the product reports):
+
+- Two items cover the AOI: `ESA_WorldCover_10m_2021_v200_N06E078` (`esa_worldcover:product_version` 2.0.0) and `ESA_WorldCover_10m_2020_v100_N06E078` (1.0.0).
+  `datetime` is null (only `start_datetime`/`end_datetime`), so items are chosen by `product_version` (`landcover.worldcover_item`; zero or two matches raise).
+  odc-stac loads a null-datetime item without error (time coordinate taken from `start_datetime`; two items together load with `groupby` id, solar_day or time alike).
+- Asset `map`: uint8 COG, nodata 0, EPSG:4326, 36000 x 36000 px, pixel 1/12000 degree (8.333e-5 degree, about 9.2 m at 6.8 N). The native grid is **not** the 10 m UTM grid.
+- Classes (10 tree, 20 shrub, 30 grass, 40 crop, 50 built-up, 60 bare/sparse, 70 snow/ice, 80 water, 90 herbaceous wetland, 95 mangroves, 100 moss/lichen). Tree cover is
+  "dominated by trees with a cover of 10 % or more", plantations included; perennial woody crops (tea) are tree or shrub, never cropland (PUM v2.0, Table 3).
+- Accuracy (PVR v2.0 and v1.1, read directly; the references are 2015-2019 data, updated for 2021; no Sri Lanka-specific figure exists):
+  - 2021 v200: overall 76.7 +/- 0.5 % globally, Asia 82.1 +/- 1.0 %; tree class global user's/producer's accuracy 80.0 / 91.9 %, Asia 81.3 +/- 1.8 / 93.4 +/- 1.0 %.
+  - 2020 v100: overall 74.4 +/- 0.1 % globally, Asia 80.7 +/- 0.1 %. Per class, user's / producer's (%), global: tree 80.8 / 89.9, shrub 38.6 / 44.1, grass 69.3 / 63.0, crop 81.1 / 76.7,
+    built-up 67.7 / 67.9, water 88.5 / 85.0. Asia: tree 83.3 +/- 0.2 / 92.3 +/- 0.2, shrub 18.5 / 9.7, grass 68.9 / 57.9, crop 80.5 / 82.1, built-up 69.6 / 69.1, water 85.5 / 78.7.
+  - Commission exceeds omission for tree (it is over-mapped). The PVR states that v100 (2020) and v200 (2021) "cannot be compared to identify changes in land cover".
+
+## Decision
+
+1. **Version (D1a).** The WorldCover tree mask is **2021 v200**. 2020 v100 is loaded too, for the crosstab and for the union in ADR 0018. The margin is thin: the tree class is about equally
+   accurate in the two versions (Asia user's accuracy 83.3 % v100 vs 81.3 % v200; producer's 92.3 vs 93.4 %), and v200's higher overall accuracy in Asia (82.1 vs 80.7 %) plus ADR 0009's precedent decide it.
+2. **10 m resampling (D2).** The 10 m maps are loaded with odc-stac, **nearest** (a class code is never interpolated), onto the M1.2 grid rebuilt by `stac.s2_10m_geobox` and asserted against ADR 0015 (1001 x 1001, corner
+   489180 / 758070, EPSG:32644). The loader equals a direct rasterio nearest `reproject` of the same window (0 of 1,002,001 pixels differ). Nearest never reads about 15 % of the native pixels: of 1,181,569 native
+   pixels in the window, 1,001,000 are read (84.7 %), as expected from (9.2 / 10)^2. The effect is a number, not a tuning step: native-pixel shares (pixel centres inside the polygon, 1,177,972 pixels)
+   versus 10 m pixel shares differ by at most 0.072 percentage points in any class (2021: tree 71.206 vs 71.153, grass 22.085 vs 22.106, crop 2.393 vs 2.401, built-up 4.142 vs 4.166, bare 0.062 vs 0.062,
+   water 0.111 vs 0.111 %; 2020: tree 69.907 vs 69.835, grass 23.869 vs 23.914, crop 1.649 vs 1.655, built-up 2.754 vs 2.774, bare 1.695 vs 1.697, water 0.125 vs 0.125 %).
+3. **30 m grid and aggregation (D3b).** Each 30 m cell is the 3 x 3 block of 10 m pixels with the same top-left corner (`terrain.nested_geobox`). 1001 is not a multiple of 3, so the fine grid is padded to 1002 x 1002 and the last
+   row and column of cells are read from real WorldCover pixels beyond the 10 m grid (nothing is invented); `aoi_weight` (the share of a cell's 9 pixels whose centre is inside the AOI polygon) says how much of
+   each cell is AOI. The FAO 10 % cover cannot be applied to counts, because each WorldCover tree pixel already means at least 10 % canopy in its own pixel. The rule is therefore **majority: more than half of the
+   valid pixels are tree (at least 5 of 9; no-data excluded from the denominator)**. It is logic, not a tuned number: the Landsat-sized cell is mostly tree-labelled (analogous to the 0.5 in ADR 0016). `tree_fraction_30m.tif`
+   keeps the continuous fraction (tree / valid pixels), and `tree_mask_30m.tif` has bands `chosen_majority`, `any` (at least 1 of 9) and `all` (every valid pixel), so M1.6 can test sensitivity.
+   Rule shares of the AOI (cells weighted by `aoi_weight`):
+
+   | version | any | majority (chosen) | all | 10 m pixels |
+   |---|---|---|---|---|
+   | 2021 | 83.58 % | 71.83 % | 56.46 % | 71.15 % |
+   | 2020 | 82.80 % | 70.60 % | 54.50 % | 69.84 % |
+
+   Majority is within 0.7 points of the 10 m share, so it adds no net area; "any" adds 12.4 points (it keeps stand edges that were partly opened), and "all" loses 14.7 points (edges).
+4. **Fraction on non-nesting grids.** `landcover.tree_fraction_native` averages the native pixels (rasterio `average`) onto any grid, for example the Landsat grid of M1.5 whose origins are offset by 15 m (ADR 0011).
+   Against the nested count/9 fraction on this grid the 30 m cell values differ by 0.024 on average (p95 0.123, maximum 0.370; AOI-weighted means 0.7116 counts vs 0.7119 native), which is the footprint difference
+   between a 9.2 m source grid and a 10 m target grid, not an error in either.
+5. **30 m class map and shares (D7).** The 30 m class is the mode of the 9 pixels; ties go to the centre pixel's class and then to the lowest code. Shares use `aoi_weight`. The mode inflates the majority class:
+   2021 tree 72.08 % at 30 m versus 71.15 % at 10 m (grass 21.51 vs 22.11 %).
+
+## Results
+
+AOI = 1,000,000 pixels of 10 m (100 km^2). Class shares (% of valid pixels; class 0 no-data = 0):
+
+| class | 2021 10 m | 2021 30 m mode | 2020 10 m | 2020 30 m mode |
+|---|---|---|---|---|
+| 10 tree cover | 71.153 | 72.075 | 69.835 | 71.043 |
+| 20 shrubland (5 px; 3 px) | 0.000 | 0.000 | 0.000 | 0.000 |
+| 30 grassland | 22.106 | 21.507 | 23.914 | 23.494 |
+| 40 cropland | 2.401 | 2.315 | 1.655 | 1.558 |
+| 50 built-up | 4.166 | 3.950 | 2.774 | 2.519 |
+| 60 bare / sparse | 0.062 | 0.045 | 1.697 | 1.262 |
+| 80 water | 0.111 | 0.108 | 0.125 | 0.124 |
+
+- Grassland 22.106 % (2021) agrees with ADR 0009's 22.1 % (sanity reference only). Shrubland is essentially absent (5 and 3 pixels): tea, expected to be tree or shrub by definition, is almost all labelled **tree**.
+  Tea therefore sits inside the 71 % tree share; it cannot be separated here (Module B / M1.10 field points).
+- **2020 vs 2021 (10 m, share of AOI):** 83.16 % of pixels keep their class; 6.17 % are tree in 2020 only and 7.49 % tree in 2021 only; 63.66 % tree in both. Class 30 to 10: 6.81 %; class 10 to 30: 4.99 %.
+  Built-up rises from 2.77 to 4.17 % and bare/sparse falls from 1.70 to 0.06 % (27-fold). **These are algorithm plus real change and are not read as change** (PVR v2.0, section 3.2).
+- **Independent check, ALOS-2 PALSAR forest/non-forest (25 m; 0.8 arc-second; EPSG:4326; nearest to 10 m; water and no-data excluded):**
+  - FNF 2020 versus WorldCover 2021: WorldCover tree 71.20 %, FNF forest (classes 1 and 2) 67.91 % (forest > 90 %: 26.98 %); 22.44 % of WorldCover-tree pixels are FNF non-forest, 18.69 % of FNF-forest pixels are not WorldCover tree;
+    agreement 71.33 % (998,014 pixels). FNF 2020 versus WorldCover 2020: tree 69.89 %, 23.44 % of tree is non-forest, 21.21 % of forest is not tree, agreement 69.22 %.
+  - FNF 2017 versus WorldCover 2021: FNF forest 61.40 %, 28.26 % of tree non-forest, agreement 69.55 %. The FNF forest share moved from 61.40 % (2017) to 67.91 % (2020) in three years, more than a real change over
+    the AOI is likely to explain, so FNF noise limits what this check can prove. The 2015 and 2016 items are listed on the catalog but their files answer HTTP 404, so 2017 is the earliest year used.
+  - The non-forest share of WorldCover tree mixes tea, classifier error and real 2015-2021 change; it cannot be split with this data.
+- **Input quality** (WorldCover `input_quality`, 60 m, nearest to 10 m, per STAC band descriptions; AOI pixels): 2021 median Sentinel-2 observations used 50 (minimum 46), median invalid share of those observations 44 %
+  (5th-95th percentile 36-56 %, maximum 82 %), Sentinel-1 observations 33; 2020: 43 (minimum 42), invalid 51 % (41-62 %, maximum 90 %), Sentinel-1 30. About half of the Sentinel-2 observations were discarded as cloud, so the
+  PUM's cloud-artefact warning applies here; the per-pixel quality is not used to mask anything.
+- **Class by terrain (descriptive; the DEM is a DSM, ADR 0015)**, 30 m mode, quintile bands of the AOI (cell-weighted): elevation 1008.5 / 1195.8 / 1245.6 / 1282.4 / 1368.3 / 1772.7 m; tree share per band 69.4, 71.3, 73.4, 75.3, 71.0 %,
+  grass 22.5, 18.4, 19.7, 21.6, 25.4 %; slope 0 / 8.54 / 12.99 / 17.36 / 23.04 / 61.15 degrees; tree share per band 60.5, 68.6, 73.7, 78.4, 79.1 %; the gentlest quintile has 9.4 % cropland and 8.2 % built-up.
+  The DEM reproduces ADR 0015 (minimum 1008.46 m, maximum 1772.69 m, slope p01 1.45, median 15.13, p99 39.94 degrees). Water (class 80) is 0.111 % (1,110 pixels): the PUM notes mountain shadow can be mapped as water; not checked against a known lake here.
+- **Per-class Sentinel-2 index distributions** (FIM 2021 composite, 12 scenes, M1.2 settings, median 7 observations per pixel, items hash fcb7a08c...3ba7, not compared with the frozen M1.1 list; no terrain flag applied; **not independent**: WorldCover was trained on Sentinel-2 2020/21):
+  NDVI median tree 0.755 (p10 0.587, p90 0.831), grass 0.640 (0.453, 0.766), crop 0.576, built-up 0.387; NBR median tree 0.532, grass 0.420. Tree and grass overlap (grass p75 0.715 above tree p25 0.688), so one window's index cannot replace a classification.
+
+## Consequences
+
+- Class codes are never interpolated; the tree fraction comes from counts or a native area average. Majority adds no net tree area at 30 m but removes partly opened stand edges, which is why ADR 0018 unions it with "any".
+- WorldCover tree is a loose upper set: tea, plantations of every species and native forest are all class 10 (Asia user's accuracy about 81 %); Module B separates them.
+- Cost: the full run takes 76 s wall (grid 1.5 s, WorldCover load 6.3 s, input quality 3.5 s, FNF 5.4 s, DEM 3.1 s, optional S2 window 52 s) with a peak of 1.3 GB RSS (0.34 GB without the S2 window) and 42 MB on disk.
+- Revisit if M1.10 field points show a cell-level tree-fraction bias, or if WorldCover publishes a version after v200: the version table in `landcover.WC_VERSION` is the only place to change.
