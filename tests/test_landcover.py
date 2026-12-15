@@ -280,14 +280,14 @@ def test_tree_fraction_native_reprojected_edge(tmp_path) -> None:
     _write_native(tmp_path / "wc.tif", native, lon0, lat0)
     tf = Transformer.from_crs("EPSG:4326", "EPSG:32644", always_xy=True)
     x_edge, y_mid = tf.transform(lon0 + 60 / 12000, lat0 - 60 / 12000)
-    x_left = np.floor((x_edge - 300) / 30) * 30
+    x_left = x_edge - 315.0  # the edge falls in the middle of cell 10
     gb = GeoBox((20, 20), Affine(30.0, 0, x_left, 0, -30.0, y_mid + 300), "EPSG:32644")
     got = L.tree_fraction_native(_fake_item("utm", "2.0.0", str(tmp_path / "wc.tif")), gb)
     left = x_left + 30.0 * np.arange(20)
     want = np.clip((x_edge - left) / 30.0, 0.0, 1.0)
     assert np.isfinite(got).all()
     assert np.abs(got - want[None, :]).max() < 0.05
-    assert ((got > 0.02) & (got < 0.98)).any()  # a straddling cell exists
+    assert abs(got[:, 10] - 0.5).max() < 0.05  # a nearest-style read would give 0 or 1 here
 
 
 def test_fnf_year_and_coding_guards() -> None:

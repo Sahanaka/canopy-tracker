@@ -182,27 +182,53 @@ def any_union_cost(
 
 
 def landsat_grid_rules(
-    aoi: Any, items: dict[int, Any], coarse: Any, frac_counts: dict[int, NDArray], native21: NDArray
+    aoi: Any,
+    items: dict[int, Any],
+    fine: Any,
+    cls10: dict[int, NDArray],
+    inside10: NDArray[np.bool_],
+    frac_counts: dict[int, NDArray],
+    native21: NDArray,
 ) -> dict[str, Any]:
     """Return 2021 tree-rule shares on the real Landsat 30 m grid (not nested) and flip shares.
 
     Fractions come from `tree_fraction_native` (area average). 'any' is fraction > 0 (and > 0.01),
     'majority' > 0.5, 'all' >= 0.999; cells are those whose centre is inside the AOI. Also gives
     the share of nested-grid cells (AOI weight > 0) whose majority flips between the count
-    fraction and the native-area fraction.
+    fraction and the native-area fraction. `union_cost` repeats `any_union_cost` with the union
+    (fraction > eps in 2020 or 2021) taken on this grid, each 10 m pixel assigned by its centre.
     """
     from highland.inventory import aoi_inside_mask
 
     ls = stac.search_items(stac.LANDSAT_COLLECTION, aoi, "2023-06-01", "2023-06-30")
     gb = stac.aoi_geobox(aoi, ls[:1], "landsat")
-    f = L.tree_fraction_native(items[2021], gb)
+    f21 = f = L.tree_fraction_native(items[2021], gb)
     ins = aoi_inside_mask(aoi, gb) & np.isfinite(f)
     v = f[ins]
+    f20 = L.tree_fraction_native(items[2020], gb)
+    t, tf = gb.transform, fine.transform
+    rows = np.floor((t.f - (tf.f + tf.e * (np.arange(fine.shape[0]) + 0.5))) / abs(t.e)).astype(int)
+    cols = np.floor(((tf.c + tf.a * (np.arange(fine.shape[1]) + 0.5)) - t.c) / t.a).astype(int)
+    inside_grid = ((rows >= 0) & (rows < gb.shape[0]))[:, None] & (
+        (cols >= 0) & (cols < gb.shape[1])
+    )[None, :]
+    rr, cc = np.clip(rows, 0, gb.shape[0] - 1)[:, None], np.clip(cols, 0, gb.shape[1] - 1)[None, :]
+    cost: dict[str, Any] = {}
+    for eps in (0.0, 0.01, 0.1):
+        union = (np.nan_to_num(f21, nan=0.0) > eps) | (np.nan_to_num(f20, nan=0.0) > eps)
+        u10 = union[rr, cc] & inside_grid
+        c = any_union_cost(cls10, inside10, u10)
+        c["union_cell_share"] = float(union[ins].mean())
+        cost[f"gt_{eps:g}"] = c
     ok = np.isfinite(native21) & np.isfinite(frac_counts[2021])
     flips = ((native21 > 0.5) != (frac_counts[2021] > 0.5))[ok]
     return {
         "grid_shape": list(gb.shape),
         "grid_corner": [float(gb.transform.c), float(gb.transform.f)],
+        "grid_right_edge_x": float(t.c + t.a * gb.shape[1]),
+        "fine_right_edge_x": float(tf.c + tf.a * fine.shape[1]),
+        "aoi_pixels_outside_grid": int((inside10 & ~inside_grid).sum()),
+        "union_cost": cost,
         "n_cells": int(ins.sum()),
         "any_gt0": float((v > 0).mean()),
         "any_gt_0.01": float((v > 0.01).mean()),
@@ -478,7 +504,7 @@ def run_all(
     res["any_union_cost"] = any_union_cost(
         cls10, inside10, T.to_fine(any20 | any21, 3, (1001, 1001))
     )
-    res["landsat_grid"] = landsat_grid_rules(aoi, items, coarse, frac, native21)
+    res["landsat_grid"] = landsat_grid_rules(aoi, items, fine, cls10, inside10, frac, native21)
     _timed(timings, "union_cost_landsat_grid", t0)
 
     # ---- input quality -----------------------------------------------------------------------
