@@ -282,6 +282,16 @@ def aoi_geobox(
     return GeoBox((ny, nx), Affine(res, 0.0, left, 0.0, -res, top), WORK_CRS)
 
 
+def s2_10m_geobox(
+    aoi: gpd.GeoDataFrame, start: str, end: str, client: pystac_client.Client | None = None
+) -> GeoBox:
+    """Return the M1.2 10 m EPSG:32644 GeoBox (ADR 0015 grid) from one short S2 search (dates)."""
+    items, _ = dedupe_s2(search_items(S2_COLLECTION, aoi, start, end, client))
+    if not items:
+        raise RuntimeError(f"No Sentinel-2 items between {start} and {end} to take the grid from.")
+    return aoi_geobox(aoi, items[:1], "s2", asset="B02", resolution=10.0)
+
+
 class _SrcNodataZeroReader:
     """Wrap an odc reader so every source is read with source nodata 0 (S2 DN 0 / SCL 0)."""
 

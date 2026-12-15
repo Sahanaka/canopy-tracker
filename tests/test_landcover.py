@@ -144,3 +144,66 @@ def test_crosstab_marginals_equal_shares() -> None:
     b0[0, :] = 0  # code 0 in one raster drops the pixel from both marginals
     x0 = L.crosstab_shares(a, b0, w)
     assert x0.to_numpy().sum() == pytest.approx(1.0)
+
+
+# ---- loaders (offline) ----------------------------------------------------------------------
+
+
+def _fake_item(id_: str, version: str | None, href: str = "file:///none.tif"):
+    import pystac
+
+    props = {"esa_worldcover:product_version": version} if version else {}
+    props["start_datetime"] = "2021-01-01T00:00:00Z"  # datetime stays null, as on PC
+    props["end_datetime"] = "2021-12-31T23:59:59Z"
+    item = pystac.Item(id_, None, None, None, props)
+    item.add_asset("map", pystac.Asset(href=href))
+    return item
+
+
+def test_worldcover_version_filter() -> None:
+    a, b = _fake_item("v100", "1.0.0"), _fake_item("v200", "2.0.0")
+    assert L.select_by_version([b, a], 2020).id == "v100"
+    assert L.select_by_version([b, a], 2021).id == "v200"
+    with pytest.raises(RuntimeError):
+        L.select_by_version([a], 2021)  # zero matches
+    with pytest.raises(RuntimeError):
+        L.select_by_version([a, _fake_item("dup", "1.0.0")], 2020)  # two matches
+    with pytest.raises(RuntimeError):
+        L.select_by_version([_fake_item("x", None)], 2020)
+
+
+def test_fine_for_nests_and_roundtrips() -> None:
+    from affine import Affine
+    from odc.geo.geobox import GeoBox
+
+    coarse = GeoBox((334, 334), Affine(30.0, 0, 489180.0, 0, -30.0, 758070.0), "EPSG:32644")
+    fine = L.fine_for(coarse)
+    assert tuple(fine.shape) == (1002, 1002)
+    assert (
+        fine.transform.a == 10.0 and fine.transform.c == 489180.0 and fine.transform.f == 758070.0
+    )
+    assert str(fine.crs) == "EPSG:32644"
+
+
+def test_tree_fraction_native_matches_counts_on_nested_grid(tmp_path) -> None:
+    import rasterio
+    from affine import Affine
+    from odc.geo.geobox import GeoBox
+
+    rng = np.random.default_rng(1)
+    native = rng.choice([0, 10, 20, 30], size=(30, 36), p=[0.1, 0.4, 0.2, 0.3]).astype(np.uint8)
+    tr = Affine(1 / 12000, 0, 80.9, 0, -1 / 12000, 6.9)
+    path = tmp_path / "wc.tif"
+    with rasterio.open(
+        path, "w", driver="GTiff", height=30, width=36, count=1, dtype="uint8",
+        crs="EPSG:4326", transform=tr, nodata=0,
+    ) as dst:  # fmt: skip
+        dst.write(native, 1)
+    coarse = GeoBox((10, 12), Affine(3 / 12000, 0, 80.9, 0, -3 / 12000, 6.9), "EPSG:4326")
+    item = _fake_item("local", "2.0.0", href=str(path))
+    got = L.tree_fraction_native(item, coarse)
+    want = L.tree_fraction(L.class_counts(native, [10])[0], L.valid_counts(native))
+    assert got.dtype == np.float32 and got.shape == want.shape
+    both_nan = np.isnan(got) & np.isnan(want)
+    assert np.allclose(got[~both_nan], want[~both_nan], atol=1e-5)
+    assert (np.isnan(got) == np.isnan(want)).all()

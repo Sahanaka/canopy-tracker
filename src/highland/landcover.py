@@ -8,10 +8,19 @@ Classes are only ever resampled or aggregated by nearest or by counting, never i
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+from affine import Affine
 from numpy.typing import NDArray
+from odc.geo.geobox import GeoBox
+
+if TYPE_CHECKING:
+    import geopandas as gpd
+    import pystac
+    import pystac_client
+    import xarray as xr
 
 WC_COLLECTION = "esa-worldcover"
 # Class codes of the `map` asset (STAC `classification:classes`, PUM v2.0 Table 3); 0 is no data.
@@ -28,6 +37,9 @@ WC_CLASSES: dict[int, str] = {
     95: "mangroves",
     100: "moss and lichen",
 }
+WC_ASSET = "map"
+FNF_COLLECTION = "alos-fnf-mosaic"
+FNF_ASSET = "C"
 WC_VERSION: dict[int, str] = {2020: "1.0.0", 2021: "2.0.0"}  # `esa_worldcover:product_version`
 TREE = 10
 # Minimum tree pixels out of factor**2 = 9 for a full 30 m cell (ADR 0017); partial cells use
@@ -187,3 +199,143 @@ def crosstab_shares(a: NDArray, b: NDArray, weight: NDArray | None = None) -> pd
             tab.loc[i, j] = float(rw[(ra == i) & (rb == j)].sum())
     total = float(rw.sum())
     return tab / total if total else tab * np.nan
+
+
+# --------------------------------------------------------------------------------------------
+# Grids and loaders (network)
+# --------------------------------------------------------------------------------------------
+
+
+def fine_for(coarse: GeoBox, factor: int = 3) -> GeoBox:
+    """Return the fine GeoBox (cell = coarse / factor, m) nested in `coarse` (same corner)."""
+    t = coarse.transform
+    if abs(t.a) != abs(t.e) or t.b != 0 or t.d != 0:
+        raise ValueError("coarse grid must be north-up with square pixels.")
+    ny, nx = coarse.shape
+    return GeoBox(
+        (ny * factor, nx * factor), Affine(t.a / factor, 0, t.c, 0, t.e / factor, t.f), coarse.crs
+    )
+
+
+def select_by_version(items: Sequence[pystac.Item], year: int) -> pystac.Item:
+    """Return the WorldCover item whose `esa_worldcover:product_version` matches `year`."""
+    want = WC_VERSION[year]
+    hit = [i for i in items if i.properties.get("esa_worldcover:product_version") == want]
+    if len(hit) != 1:
+        found = sorted(
+            f"{i.id} ({i.properties.get('esa_worldcover:product_version')})" for i in items
+        )
+        raise RuntimeError(
+            f"Expected exactly one WorldCover item with version {want}, got {len(hit)}: {found}"
+        )
+    return hit[0]
+
+
+def _bbox(aoi: gpd.GeoDataFrame) -> list[float]:
+    return [float(v) for v in aoi.to_crs("EPSG:4326").total_bounds]
+
+
+def worldcover_item(
+    year: int, aoi: gpd.GeoDataFrame, client: pystac_client.Client | None = None
+) -> pystac.Item:
+    """Return the unsigned WorldCover item (2020 = v1.0.0, 2021 = v2.0.0) over the AOI bbox.
+
+    Items have a null `datetime`, so they are chosen by `product_version`, not by date or id.
+    """
+    from highland.stac import open_client
+
+    client = client or open_client()
+    items = list(client.search(collections=[WC_COLLECTION], bbox=_bbox(aoi)).items())
+    return select_by_version(items, year)
+
+
+def fnf_item(
+    year: int, aoi: gpd.GeoDataFrame, client: pystac_client.Client | None = None
+) -> pystac.Item:
+    """Return the unsigned ALOS FNF mosaic item of `year` (2017-2020 are readable) over the AOI."""
+    from highland.stac import open_client
+
+    client = client or open_client()
+    items = list(client.search(collections=[FNF_COLLECTION], bbox=_bbox(aoi)).items())
+    hit = [i for i in items if i.datetime is not None and i.datetime.year == year]
+    if len(hit) != 1:
+        raise RuntimeError(f"Expected exactly one ALOS FNF item for {year}, got {len(hit)}.")
+    return hit[0]
+
+
+def _load_classes(item: pystac.Item, asset: str, geobox: GeoBox) -> xr.DataArray:
+    """Read a uint8 class asset onto `geobox` with nearest resampling (0 = no data)."""
+    import odc.stac
+    import planetary_computer
+
+    signed = planetary_computer.sign(item)
+    ds = odc.stac.load(
+        [signed],
+        bands=[asset],
+        geobox=geobox,
+        resampling="nearest",
+        groupby="id",
+        fail_on_error=True,
+    )
+    da = ds[asset]
+    da = da.isel(time=0, drop=True) if "time" in da.dims else da
+    return da.fillna(0).astype(np.uint8).compute().rename(asset)
+
+
+def load_worldcover(item: pystac.Item, geobox: GeoBox, asset: str = WC_ASSET) -> xr.DataArray:
+    """Load WorldCover class codes (uint8, 0 = no data) by nearest resampling onto `geobox`."""
+    da = _load_classes(item, asset, geobox)
+    da.attrs.update(
+        {
+            "source": item.id,
+            "product_version": item.properties.get("esa_worldcover:product_version"),
+        }
+    )
+    return da
+
+
+def load_fnf(item: pystac.Item, geobox: GeoBox) -> xr.DataArray:
+    """Load ALOS forest/non-forest codes (uint8: 1-2 forest, 3 non-forest, 4 water), nearest."""
+    da = _load_classes(item, FNF_ASSET, geobox)
+    da.attrs.update({"source": item.id})
+    return da
+
+
+def tree_fraction_native(
+    item: pystac.Item, geobox: GeoBox, asset: str = WC_ASSET, tree: int = TREE
+) -> F32:
+    """Return tree / valid native pixels (0-1, float32) per `geobox` cell, area-weighted.
+
+    Averages the native 1/12000 degree pixels (rasterio `average`, no interpolated codes), so it
+    works on any grid, including a non-nested Landsat grid. NaN where no valid native pixel.
+    """
+    import planetary_computer
+    import rasterio
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from rasterio.windows import Window, from_bounds
+
+    href = planetary_computer.sign(item).assets[asset].href
+    with rasterio.open(href) as src:
+        w, s, e, n = transform_bounds(str(geobox.crs), src.crs, *geobox.boundingbox.bbox)
+        px = abs(src.transform.a)
+        win = from_bounds(w - 2 * px, s - 2 * px, e + 2 * px, n + 2 * px, src.transform)
+        win = win.round_offsets().round_lengths()
+        win = win.intersection(Window(0, 0, src.width, src.height))
+        native = src.read(1, window=win)
+        src_tr = src.window_transform(win)
+        src_crs = src.crs
+    ind = np.stack([(native == tree), (native != 0)]).astype(np.float32)
+    out = np.zeros((2, *geobox.shape), dtype=np.float32)
+    for k in range(2):
+        reproject(
+            ind[k],
+            out[k],
+            src_transform=src_tr,
+            src_crs=src_crs,
+            dst_transform=geobox.transform,
+            dst_crs=str(geobox.crs),
+            resampling=Resampling.average,
+        )
+    frac = np.full(geobox.shape, np.nan, dtype=np.float32)
+    np.divide(out[0], out[1], out=frac, where=out[1] > 1e-6)
+    return np.clip(frac, 0.0, 1.0)
