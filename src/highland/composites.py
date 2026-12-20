@@ -1037,3 +1037,27 @@ def paired_sensor_difference(
     out["n_a_median"] = float(np.median(ma.sum(0)[both]))
     out["n_b_median"] = float(np.median(mb.sum(0)[both]))
     return out
+
+
+def near_date_difference(
+    index_a: NDArray[np.floating],
+    valid_a: NDArray[np.bool_],
+    index_b: NDArray[np.floating],
+    valid_b: NDArray[np.bool_],
+    inside: NDArray[np.bool_],
+) -> NDArray[np.float32]:
+    """Return b - a (unitless) of two single-scene indices at pixels valid in both, inside the AOI.
+
+    The two scenes are meant to be near-coincident (see landsat_run.near_date_diagnostic), so the
+    difference is not confounded by season; it still mixes sensor, processor and date effects.
+    """
+    both = valid_a & valid_b & inside
+    return (np.asarray(index_b)[both] - np.asarray(index_a)[both]).astype(np.float32)
+
+
+def summarise_differences(d: NDArray[np.floating]) -> dict[str, float]:
+    """Return n, median, p25 and p75 of a 1-D difference array (NaN statistics when empty)."""
+    if d.size == 0:
+        return {"n_pixels": 0, "median": float("nan"), "p25": float("nan"), "p75": float("nan")}
+    q = np.percentile(d, [25, 50, 75])
+    return {"n_pixels": int(d.size), "median": float(q[1]), "p25": float(q[0]), "p75": float(q[2])}

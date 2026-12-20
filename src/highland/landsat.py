@@ -119,15 +119,37 @@ HARMONISE_METHODS = ("none", "roy2016_ols")
 ROY_TABLE_COLUMNS = ("band", "slope", "intercept")
 
 
-def load_roy_table(path: str | Path) -> dict[str, tuple[float, float]]:
-    """Load the Roy et al. (2016) Table 2 OLS ETM+ -> OLI transform from a CSV file.
+ROY_TABLE_PATH = "data/harmonisation/roy2016_table2.csv"  # committed location; not shipped
+ROY_PROVENANCE_KEYS = ("paper", "table", "regression", "direction")
 
-    Columns band,slope,intercept (reflectance 0-1); OLI = intercept + slope * ETM+. The numbers
-    must be copied from the paper (RSE 185:57-70, Table 2), never typed from memory; there are
-    no defaults in the code. Raises on a missing column or a band of LS_BANDS without a row.
+
+def load_roy_table(path: str | Path) -> dict[str, tuple[float, float]]:
+    """Load the Roy et al. (2016) ETM+ -> OLI surface-reflectance transform from a CSV file.
+
+    Columns band,slope,intercept (reflectance 0-1; OLI = intercept + slope * ETM+). The numbers
+    must be copied from the paper, never typed from memory; there are no defaults in the code.
+    The file must start with provenance comment lines `# paper: ...`, `# table: ...`,
+    `# regression: OLS|RMA` and `# direction: ETM+ to OLI`; a missing key, a regression other
+    than OLS or another direction raises. Also raises on a missing column or on a band of
+    LS_BANDS without a row.
     """
     with open(path, newline="") as f:
-        rows = [r for r in csv.DictReader(line for line in f if not line.lstrip().startswith("#"))]
+        lines = f.read().splitlines()
+    prov = {}
+    for ln in lines:
+        if ln.lstrip().startswith("#") and ":" in ln:
+            k, v = ln.lstrip("# ").split(":", 1)
+            prov[k.strip().lower()] = v.strip()
+    missing_prov = [k for k in ROY_PROVENANCE_KEYS if not prov.get(k)]
+    if missing_prov:
+        raise ValueError(f"{path}: missing provenance comment lines {missing_prov}.")
+    if prov["regression"].upper() != "OLS":
+        raise ValueError(
+            f"{path}: regression must be OLS (the approved variant), got {prov['regression']!r}."
+        )
+    if prov["direction"].replace(" ", "").lower() not in ("etm+tooli", "etm+->oli", "etm+→oli"):
+        raise ValueError(f"{path}: direction must be 'ETM+ to OLI', got {prov['direction']!r}.")
+    rows = list(csv.DictReader(ln for ln in lines if not ln.lstrip().startswith("#")))
     if not rows or any(c not in rows[0] for c in ROY_TABLE_COLUMNS):
         raise ValueError(f"{path}: expected columns {ROY_TABLE_COLUMNS}.")
     table = {r["band"].strip(): (float(r["slope"]), float(r["intercept"])) for r in rows}

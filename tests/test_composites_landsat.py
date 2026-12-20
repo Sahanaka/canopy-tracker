@@ -387,3 +387,16 @@ def test_paired_sensor_difference() -> None:
         idx, valid, ["landsat-7"] * 3, "landsat-7", "landsat-8", inside
     )
     assert none["n_pixels"] == 0 and np.isnan(none["median"])
+
+
+def test_near_date_difference_and_summary() -> None:
+    a = np.array([[0.2, 0.4], [0.6, 0.8]], np.float32)
+    b = a + 0.1
+    va = np.array([[1, 1], [1, 0]], bool)
+    vb = np.array([[1, 0], [1, 1]], bool)
+    inside = np.array([[True, True], [False, True]])
+    d = C.near_date_difference(a, va, b, vb, inside)
+    assert d.tolist() == pytest.approx([0.1])  # only (0, 0) is valid in both and inside
+    s = C.summarise_differences(np.array([0.0, 0.1, 0.2, 0.3], np.float32))
+    assert s["n_pixels"] == 4 and s["median"] == pytest.approx(0.15) and s["p25"] < s["p75"]
+    assert C.summarise_differences(np.array([], np.float32))["n_pixels"] == 0

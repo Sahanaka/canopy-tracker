@@ -105,3 +105,20 @@ def test_write_readme(tmp_path) -> None:
     assert "python -m highland.landsat_run`" in text and "tier T1" in text
     res["roy_table"] = {"path": "x.csv"}
     assert "--roy-table x.csv" in R.write_readme(tmp_path, res).read_text()
+
+
+def test_near_date_diagnostic_pairs_within_gap(tmp_path) -> None:
+    pa, pb = tmp_path / "ls_2013.npz", tmp_path / "ls_2014.npz"
+    _archive(pa, ["landsat-7", "landsat-7"], [0.2, 0.9])
+    _archive(pb, ["landsat-8"], [0.5])
+    # dates: _archive sets all to 2005-06-01; move them to make gaps of 3 and 30 days.
+    for p, dates in ((pa, ["2013-12-01", "2013-10-01"]), (pb, ["2013-12-04"])):
+        z = dict(np.load(p))
+        z["date_local"] = np.array(dates)
+        np.savez_compressed(p, **z)
+    nd, pooled = R.near_date_diagnostic({2013: pa, 2014: pb}, ["none"], np.ones((3, 4), bool))
+    row = nd[nd["index"] == "nbr"]
+    assert len(row) == 1 and row.iloc[0]["gap_days"] == 3 and row.iloc[0]["n_pixels"] == 12
+    assert row.iloc[0]["median"] == pytest.approx(0.3)  # 0.5 - 0.2, not the 30-day-apart 0.9 scene
+    p = pooled[(pooled["index"] == "nbr") & (pooled["newer"] == "landsat-8")].iloc[0]
+    assert p["n_pairs"] == 1 and p["n_pixels"] == 12

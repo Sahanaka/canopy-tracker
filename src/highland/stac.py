@@ -428,6 +428,9 @@ def load_landsat_acquisition(
         chunks={"x": 512, "y": 512},
         fail_on_error=True,
     )
+    # Partly circular: the config above asks for uint16, so this only catches a silent change in
+    # odc-stac's dtype handling. The real proof that no scale/offset is applied is the network
+    # test tests/test_landsat_network.py (odc array == rasterio read).
     bad = {v: str(ds[v].dtype) for v in ds.data_vars if ds[v].dtype != "uint16"}
     if bad:
         raise RuntimeError(f"Expected raw uint16 DN from odc-stac, got {bad} (scaled already?).")

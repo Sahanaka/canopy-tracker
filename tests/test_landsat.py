@@ -113,15 +113,35 @@ def test_harmonise_errors() -> None:
         L.harmonise(_refl(), "landsat-7", "roy2016_ols")  # no table
 
 
+PROV = "# paper: synthetic\n# table: 2\n# regression: OLS\n# direction: ETM+ to OLI\n"
+
+
+def _csv(body: str = "") -> str:
+    return (
+        PROV + "band,slope,intercept\n" + (body or "\n".join(f"{b},1.5,0.01" for b in L.LS_BANDS))
+    )
+
+
 def test_load_roy_table(tmp_path) -> None:
     p = tmp_path / "t.csv"
-    p.write_text(
-        "# synthetic\nband,slope,intercept\n" + "\n".join(f"{b},1.5,0.01" for b in L.LS_BANDS)
-    )
+    p.write_text(_csv())
     assert L.load_roy_table(p)["red"] == (1.5, 0.01)
-    p.write_text("band,slope,intercept\nred,1,0\n")
+    p.write_text(_csv("red,1,0"))
     with pytest.raises(ValueError, match="no coefficients"):
         L.load_roy_table(p)
-    p.write_text("band,gain\nred,1\n")
+    p.write_text(PROV + "band,gain\nred,1\n")
     with pytest.raises(ValueError, match="columns"):
+        L.load_roy_table(p)
+
+
+def test_load_roy_table_needs_provenance(tmp_path) -> None:
+    p = tmp_path / "t.csv"
+    p.write_text("band,slope,intercept\n" + "\n".join(f"{b},1,0" for b in L.LS_BANDS))
+    with pytest.raises(ValueError, match="provenance"):
+        L.load_roy_table(p)
+    p.write_text(_csv().replace("OLS", "RMA"))
+    with pytest.raises(ValueError, match="OLS"):
+        L.load_roy_table(p)
+    p.write_text(_csv().replace("ETM+ to OLI", "OLI to ETM+"))
+    with pytest.raises(ValueError, match="direction"):
         L.load_roy_table(p)

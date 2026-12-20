@@ -1,6 +1,7 @@
 """Scripted M1.5 run: Landsat annual composites 2000-now on the 30 m grid (outputs/M1.5/).
 
-`python -m highland.landsat_run [--roy-table CSV]` searches Planetary Computer (cached), builds one
+`python -m highland.landsat_run [--roy-table CSV]` (CSV: data/harmonisation/roy2016_table2.csv)
+searches Planetary Computer (cached), builds one
 season-year composite per year (December of the previous year to November) of NBR, NDMI, NDVI with
 counts, thin flag, season and sensor mix and the ADR 0022 terrain layers, the pre-SLC-failure
 baseline, the per-year stacks and the harmonisation overlap diagnostic. Resumable. All numbers the
@@ -36,6 +37,7 @@ OVERLAP_PAIRS = (  # (older sensor, newer sensor): who is compared in overlap ye
     ("landsat-7", "landsat-8"),
     ("landsat-8", "landsat-9"),
 )
+NEAR_DATE_MAX_DAYS = 8  # days; set by the M1.5 science review (half the 16-day Landsat revisit)
 ADR11_CALENDAR_COUNTS = "docs/decisions/0011-composite-windows-and-landsat-start.md"
 
 
@@ -127,6 +129,63 @@ def overlap_diagnostic(archives: dict[int, Path], methods: list[str], inside: An
                          "index": name, **r}
                     )  # fmt: skip
     return pd.DataFrame(rows)
+
+
+def near_date_diagnostic(
+    archives: dict[int, Path], methods: list[str], inside: Any, max_days: int = NEAR_DATE_MAX_DAYS
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (pairs, pooled): same-pixel differences (newer - older) of near-coincident scenes.
+
+    Every older/newer scene pair of OVERLAP_PAIRS whose local dates are at most `max_days` apart
+    (any season-year, so pairs across 1 December are found) is compared at the pixels valid in
+    both. `pairs` has one row per pair, index and method (n pixels, median, p25, p75, date gap);
+    `pooled` pools the pixel differences of all pairs of a platform pair (n, median, p25, p75).
+    """
+    from datetime import date
+    from functools import lru_cache
+
+    meta = []
+    for sy, p in sorted(archives.items()):
+        z = np.load(p)
+        for i, (pl, d) in enumerate(zip(z["platform"], z["date_local"], strict=True)):
+            meta.append((sy, i, str(pl), str(d)))
+
+    @lru_cache(maxsize=4)
+    def arch(sy: int) -> dict:
+        return C.unpack_landsat_archive(archives[sy], methods)
+
+    rows, pool = [], {}
+    for older, newer in OVERLAP_PAIRS:
+        pairs = [
+            (a, b)
+            for a in meta
+            if a[2] == older
+            for b in meta
+            if b[2] == newer
+            and abs((date.fromisoformat(b[3]) - date.fromisoformat(a[3])).days) <= max_days
+        ]
+        pairs.sort(key=lambda ab: (ab[0][0], ab[0][3]))
+        for a, b in pairs:
+            gap = (date.fromisoformat(b[3]) - date.fromisoformat(a[3])).days
+            xa, xb = arch(a[0]), arch(b[0])
+            for m in methods:
+                for name in C.LS_INDEX_NAMES:
+                    d = C.near_date_difference(
+                        xa["indices"][m][name][a[1]], xa["valid"][a[1]],
+                        xb["indices"][m][name][b[1]], xb["valid"][b[1]], inside,
+                    )  # fmt: skip
+                    pool.setdefault((older, newer, m, name), []).append(d)
+                    rows.append(
+                        {"older": older, "newer": newer, "method": m, "index": name,
+                         "date_older": a[3], "date_newer": b[3], "gap_days": gap,
+                         **C.summarise_differences(d)}
+                    )  # fmt: skip
+    pooled = [
+        {"older": k[0], "newer": k[1], "method": k[2], "index": k[3],
+         "n_pairs": len(v), **C.summarise_differences(np.concatenate(v))}
+        for k, v in pool.items()
+    ]  # fmt: skip
+    return pd.DataFrame(rows), pd.DataFrame(pooled)
 
 
 def write_stacks(out: Path, years: list[int], methods: list[str], geobox: Any) -> list[str]:
@@ -358,6 +417,11 @@ def run_all(
     archives = {sy: out / "scenes" / f"ls_{sy}.npz" for sy in years}
     ov = overlap_diagnostic(archives, methods, inside)
     ov.to_csv(out / "overlap_diagnostic.csv", index=False)
+    nd, nd_pool = near_date_diagnostic(archives, methods, inside)
+    nd.to_csv(out / "near_date_pairs.csv", index=False)
+    nd_pool.to_csv(out / "near_date_pooled.csv", index=False)
+    res["near_date_pooled"] = nd_pool.to_dict("records")
+    res["near_date_max_days"] = NEAR_DATE_MAX_DAYS
     res["stacks"] = stacks
     _timed(timings, "collect", t0)
 
@@ -390,7 +454,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", default=".", help="repository root (default: cwd)")
     p.add_argument(
-        "--roy-table", default=None, help="CSV band,slope,intercept copied from Roy 2016 T2"
+        "--roy-table",
+        default=None,
+        help=f"Roy 2016 CSV with provenance comments, e.g. {LS.ROY_TABLE_PATH} (not shipped)",
     )
     p.add_argument("--years", nargs=2, type=int, default=None, metavar=("FIRST", "LAST"))
     p.add_argument("--workers", type=int, default=4)
