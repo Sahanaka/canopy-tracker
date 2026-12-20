@@ -151,6 +151,19 @@ def write_stacks(out: Path, years: list[int], methods: list[str], geobox: Any) -
     return written
 
 
+def _versions() -> str:
+    """Return a one-line summary of the geospatial library versions in use."""
+    import importlib.metadata as md
+
+    import pyproj
+    import rasterio
+
+    vers = {n: md.version(n) for n in ("rasterio", "odc-stac", "odc-loader", "odc-geo", "numpy")}
+    vers["GDAL"] = rasterio.__gdal_version__
+    vers["PROJ"] = pyproj.proj_version_str
+    return ", ".join(f"{k} {v}" for k, v in vers.items())
+
+
 def write_readme(out: Path, res: dict[str, Any]) -> Path:
     """Write outputs/M1.5/README.md: how the files were produced (commands, inputs, layout)."""
     roy = res.get("roy_table")
@@ -176,6 +189,7 @@ resumes: a season-year is skipped when its items, harmonisation variants, grid, 
 - Scaling DN x 0.0000275 - 0.2 once; QA_PIXEL clear (bits 0, 1, 3, 4, 5; bit 2 on L8/9) and
   QA_RADSAT ok.
 - Harmonisation variants on disk: {", ".join(res["methods"])}.
+- Versions: {_versions()}; the resolved environment is `environment.explicit.txt`.
 - Run finished {res["finished_utc"]}; peak RSS {res["peak_rss_mb"]} MB; numbers in
   `run_summary.json`.
 

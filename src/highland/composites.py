@@ -548,6 +548,16 @@ def landsat_scene(
         diag[f"negative_{b}"] = (
             float((r[np.isfinite(r)] < 0).mean()) if np.isfinite(r).any() else 0.0
         )
+    # Range shares among the observations that are kept (valid & inside): D5 of the M1.5 plan.
+    vin = valid & inside
+    for b in L.LS_BANDS:
+        n_v = max(int(vin.sum()), 1)
+        diag[f"valid_below_{b}"] = float(((dn[b] < L.SR_VALID[0]) & vin).sum() / n_v)
+        diag[f"valid_above_{b}"] = float(((dn[b] > L.SR_VALID[1]) & vin).sum() / n_v)
+        diag[f"valid_negative_{b}"] = float(((refl[b] < 0) & vin).sum() / n_v)
+    # What masking thin cirrus (L8/9 bit 2) costs: valid share if it were kept.
+    keep_cirrus = qa_clear(qa, platform, mask_cirrus=False) & rad_ok & finite
+    diag["clear_fraction_if_cirrus_kept"] = share(keep_cirrus)
     first = per_method[methods[0]]["nbr"]
     cloud_bad = flags["cloud"] | flags["dilated"] | flags["shadow"]
     diag.update(
