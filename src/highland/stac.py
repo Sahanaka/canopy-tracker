@@ -366,3 +366,71 @@ def load_s2_acquisition(
     ds = ds.rename({a: b for b, a in S2_BANDS.items() if a in assets} | {S2_SCL_ASSET: "scl"})
     ds.attrs["baseline"] = baselines.pop()
     return ds
+
+
+LANDSAT_SR_BANDS = ("red", "nir08", "swir16", "swir22")  # same asset keys on every Landsat sensor
+LANDSAT_QA_ASSETS = ("qa_pixel", "qa_radsat")
+LANDSAT_TIERS_DEFAULT = ("T1",)  # D1 of docs/plans/M1.5.md: USGS time-series tier only
+
+
+def filter_tier(
+    items: Sequence[pystac.Item], tiers: Sequence[str] = LANDSAT_TIERS_DEFAULT
+) -> tuple[list[pystac.Item], list[pystac.Item]]:
+    """Split Landsat items by `landsat:collection_category`; return (kept, dropped) lists.
+
+    An item without the property is dropped (never assumed T1).
+    """
+    keep = {t.upper() for t in tiers}
+    kept, dropped = [], []
+    for it in items:
+        tier = str(it.properties.get("landsat:collection_category", "")).upper()
+        (kept if tier in keep else dropped).append(it)
+    return kept, dropped
+
+
+def load_landsat_acquisition(
+    items: Sequence[pystac.Item], geobox: GeoBox, bands: Sequence[str] = LANDSAT_SR_BANDS
+) -> xr.Dataset:
+    """Lazily load one Landsat acquisition as raw uint16 SR DN, 'qa_pixel' and 'qa_radsat' (30 m).
+
+    Nearest resampling (an identity copy on the native grid). No scale or offset is applied:
+    odc-stac 0.5.3 returns the raw DN even though raster:bands declares them (checked in the M1.5
+    probe); see landsat.sr_dn_to_reflectance. Raises if any variable is not uint16 (scaling
+    already applied elsewhere) or an item is not on EPSG:32644.
+    """
+    import odc.stac
+    import planetary_computer
+
+    unknown = [b for b in bands if b not in LANDSAT_SR_BANDS]
+    if unknown:
+        raise ValueError(f"Unknown Landsat bands {unknown}; expected some of {LANDSAT_SR_BANDS}.")
+    for it in items:
+        crs, _ = native_grid(it, GRID_ASSET["landsat"])
+        if crs != WORK_CRS:
+            raise ValueError(f"Item {it.id} is on {crs}, not {WORK_CRS}.")
+    cfg = {
+        "*": {
+            "assets": {
+                **{b: {"data_type": "uint16", "nodata": 0} for b in bands},
+                "qa_pixel": {"data_type": "uint16", "nodata": 1},  # outside the scene = fill bit
+                "qa_radsat": {"data_type": "uint16", "nodata": 0},
+            }
+        }
+    }
+    signed = [planetary_computer.sign(i) for i in items]  # sign just before reading (SAS expiry)
+    ds = odc.stac.load(
+        signed,
+        bands=[*bands, *LANDSAT_QA_ASSETS],
+        geobox=geobox,
+        groupby="solar_day",
+        resampling="nearest",
+        stac_cfg=cfg,
+        chunks={"x": 512, "y": 512},
+        fail_on_error=True,
+    )
+    bad = {v: str(ds[v].dtype) for v in ds.data_vars if ds[v].dtype != "uint16"}
+    if bad:
+        raise RuntimeError(f"Expected raw uint16 DN from odc-stac, got {bad} (scaled already?).")
+    if ds.sizes["time"] != 1:
+        raise RuntimeError(f"Expected 1 time slice for one acquisition, got {ds.sizes['time']}.")
+    return ds
