@@ -20,10 +20,21 @@ per-band OLS and RMA transforms between ETM+ and OLI surface reflectance (Table 
 3. **Selection criterion (revised after the science review).** The first version compared each sensor's season-year medians. That is confounded by season: in season-year 2013 the valid L7 scenes are dated 2012-12-25 to 2013-05-18 and 2013-10-09 to 2013-11-10, the valid L8 scenes 2013-05-26 to 2013-11-18, so the L7 to L8 difference mostly reflects dates (`scenes_used.csv`).
    The criterion is now on **near-coincident same-pixel pairs**: an L7 and an L8 scene at most 8 days apart (local dates, in any season-year), both valid at the pixel and inside the AOI; difference = L8 index minus L7 index (`near_date_pairs.csv`, `near_date_pooled.csv`, from the per-scene archive).
    - **Basis for the choice: the L7 to L8 pairs only.** `roy2016_ols` transforms L5 and L7 with the same coefficients, so L5 to L7 rows carry no information for this choice; L5 to L7 and L8 to L9 near-date pairs and all season-year medians are descriptive.
-   - The M1.6 default is the variant whose pooled median |difference| (all pixels of all L7 to L8 pairs) is smaller in **both** NBR and NDMI; if the two indices disagree, or if the variant was not run, `none` stays. Per pair the table reports n pixels, median and interquartile range, and the pooled median.
-   - **Open question (owner): the minimum number of pixels for a pair to count.** The data give no natural value (pair sizes below range from 8 to 47,529 pixels) and none is invented here; every pair is reported, the pooled median is dominated by the largest pair, and the owner should fix a minimum or accept pooling as is.
+   - The M1.6 default is the variant whose L7 to L8 near-date difference is closer to zero in **both** NBR and NDMI; if the two indices disagree, or if the variant was not run, `none` stays. **How the pairs are summarised is not decided here** (open question below); per pair the table reports n pixels, median and interquartile range.
+   - **Open question for the owner: weighting, minimum pair size and decision margin.** All three are undecided and none is derived or invented here.
+     1. *Minimum pair size.* It cannot be derived from the data: the eight candidate pair sizes are 0, 0, 8, 180, 504, 5,613, 14,876 and 47,529 pixels, with no natural break.
+     2. *Weighting.* The pooled-pixel statistic is dominated by one scene: L7 2013-10-09 is in two pairs holding 62,405 of the 68,710 pooled pixels (90.8 %), and 10,784 pixels are counted more than once (up to 4 times), leaving 57,556 unique pixels (`near_date_weighting.csv`). The result changes with the weighting (variant `none`):
+
+        | weighting | NBR | NDMI | NDVI |
+        |---|---|---|---|
+        | pooled pixels (68,710) | +0.032 | +0.024 | +0.031 |
+        | median of the 6 per-pair medians | -0.002 | -0.007 | +0.056 |
+        | mean of the 6 per-pair medians | +0.009 | -0.001 | +0.064 |
+
+        The options are pooled pixels, per pair or per scene, and how a pixel used in several pairs is treated (once, or once per pair); the owner chooses.
+     3. *Decision margin.* The per-pair NBR medians run from -0.053 to +0.077, a spread larger than any plausible Roy shift, so a margin below which `none` stays may be needed; whether and how large is for the owner.
    An L8 to L9 difference is reported and not corrected (both are OLI processed with LaSRC).
-4. **Provisional default for M1.6: `none`**, an assumption standing in for the criterion until the Roy variant has been run and the pair minimum is decided.
+4. **Provisional default for M1.6: `none`**, an assumption standing in for the criterion until the Roy variant has been run and the owner has decided the weighting, minimum pair size and margin.
 
 ## Results (variant `none`)
 
@@ -42,7 +53,7 @@ Same-pixel differences, newer minus older sensor, scenes at most 8 days apart (a
 | 2013-11-10 | 2013-11-02 | -8 | 8 | -0.0533 (-0.0753, -0.0340) | -0.0390 (-0.0626, -0.0162) | -0.0097 (-0.0525, +0.0243) |
 | 2013-11-10 | 2013-11-18 | +8 | 504 | -0.0277 (-0.0762, +0.0135) | -0.0431 (-0.1032, -0.0067) | +0.0644 (+0.0386, +0.1028) |
 
-**Pooled L7 to L8 (68,710 pixels, 8 pairs of which 6 have pixels): NBR +0.0324 (IQR +0.0004 to +0.0703), NDMI +0.0242 (-0.0048 to +0.0563), NDVI +0.0312 (+0.0027 to +0.0609).** The pooled median is dominated by the 47,529-pixel pair. The per-pair medians range from -0.053 to +0.077 in NBR with both signs, so one sensor offset is not evident; the science review's own NBR values (+0.062, +0.020, +0.077, -0.023, -0.027, with n 5,734, 47,944, 15,063, 203 and 507) are reproduced in the medians to three decimals; the pixel counts here are 0.6 to 11 % lower because this table counts only pixels inside the AOI polygon, while the review counted the whole grid.
+**Pooled L7 to L8 (68,710 pixel-pairs, 57,556 unique pixels, 8 pairs of which 6 have pixels): NBR +0.0324 (IQR +0.0004 to +0.0703), NDMI +0.0242 (-0.0048 to +0.0563), NDVI +0.0312 (+0.0027 to +0.0609).** The pooled median is dominated by one L7 scene (see Decision 3, weighting). The per-pair medians range from -0.053 to +0.077 in NBR with both signs, so one sensor offset is not evident; the science review's own NBR values (+0.062, +0.020, +0.077, -0.023, -0.027, with n 5,734, 47,944, 15,063, 203 and 507) are reproduced in the medians to three decimals; the pixel counts here are 0.6 to 11 % lower because this table counts only pixels inside the AOI polygon, while the review counted the whole grid.
 (The review's five pairs are the five with at least 180 pixels; the 8-pixel pair is also listed here.)
 
 Descriptive near-date pooled medians (not a basis for the choice): **L5 to L7** (122 pairs, 80 with pixels, 2,943,867 pixels): NBR -0.0041 (IQR -0.0398 to +0.0325), NDMI +0.0079, NDVI +0.0261 (-0.0075 to +0.0610); **L8 to L9** (187 pairs, 93 with pixels, 2,720,396 pixels): NBR -0.0132 (-0.0444 to +0.0172), NDMI -0.0058, NDVI -0.0128.
@@ -80,5 +91,6 @@ Paired medians of the per-pixel season-year medians, newer minus older sensor (`
 
 - **M1.6 must test for a step at each era boundary** (L5/L7 to L7-only in 2002-2003 and 2012, L7 to L8 in 2013, L8 to L8+L9 in 2022) before reading a drop as change, using the per-pixel sensor counts in every output and the SWM-only layer (ADR 0021). The L5 to L7 NDVI offset is +0.047 in the season-year medians but +0.026 in the near-coincident pairs (NBR -0.004, NDMI +0.008): part of the season-year value is seasonal, and a positive NDVI offset of the order of 0.03 remains. It matters if NDVI is used for the `early_forest` selection of ADR 0018, whose baseline is mostly L7 (39 of 41 scenes).
 - Without the Roy table no harmonised data exist. The unharmonised L7 to L8 near-date differences are of the order 0.02 to 0.03 in the pooled medians and range from -0.05 to +0.08 between pairs; whether that matters for a disturbance threshold is for M1.6 to decide from its own threshold, not for this ADR.
+- **Near-date pairs still carry atmospheric contamination.** The L7 2013-05-18 / L8 2013-05-26 pair has NDVI +0.199 against NDMI +0.011: too large for a sensor offset. Likely causes (not tested here) are haze or cirrus on L7, which has no cirrus mask, or monsoon-onset green-up between the two dates.
 - **Combined caveats for the M1.6 step tests:** thin cirrus is masked on L8/L9 only and not on L5/L7 (ADR 0019), and valid pixels next to masked cloud or shadow have a lower NBR (median -0.010, ADR 0019). Both change the sampled population at the L7 to L8 boundary, so a step test at 2013 must keep both in mind next to the sensor offset.
 - Revisit when the Roy table has been supplied and run (complete Decision 2 and 3, then flip Decision 4 if the criterion selects it), and if the owner prefers a local fit (option c), which this data supports only weakly.
