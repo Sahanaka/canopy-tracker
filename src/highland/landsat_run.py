@@ -37,7 +37,10 @@ OVERLAP_PAIRS = (  # (older sensor, newer sensor): who is compared in overlap ye
     ("landsat-7", "landsat-8"),
     ("landsat-8", "landsat-9"),
 )
-NEAR_DATE_MAX_DAYS = 8  # days; set by the M1.5 science review (half the 16-day Landsat revisit)
+NEAR_DATE_MAX_DAYS = (
+    8  # days; set by the science review. L7 and L8 orbits are offset by 8 days, so <= 8 finds the
+)
+# nearest possible pairs (an L8 scene 8 days before or after an L7 scene)
 ADR11_CALENDAR_COUNTS = "docs/decisions/0011-composite-windows-and-landsat-start.md"
 
 
@@ -133,13 +136,15 @@ def overlap_diagnostic(archives: dict[int, Path], methods: list[str], inside: An
 
 def near_date_diagnostic(
     archives: dict[int, Path], methods: list[str], inside: Any, max_days: int = NEAR_DATE_MAX_DAYS
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (pairs, pooled): same-pixel differences (newer - older) of near-coincident scenes.
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Return (pairs, pooled, weighting) tables of same-pixel differences (newer - older).
 
     Every older/newer scene pair of OVERLAP_PAIRS whose local dates are at most `max_days` apart
     (any season-year, so pairs across 1 December are found) is compared at the pixels valid in
     both. `pairs` has one row per pair, index and method (n pixels, median, p25, p75, date gap);
-    `pooled` pools the pixel differences of all pairs of a platform pair (n, median, p25, p75).
+    `pooled` pools the pixel differences of all pairs of a platform pair (n, median, p25, p75);
+    `weighting` shows how pooled, per-pair median and per-pair mean summaries differ and how many
+    pixels are counted in several pairs (composites.weighting_summary).
     """
     from datetime import date
     from functools import lru_cache
@@ -154,7 +159,7 @@ def near_date_diagnostic(
     def arch(sy: int) -> dict:
         return C.unpack_landsat_archive(archives[sy], methods)
 
-    rows, pool = [], {}
+    rows, pool, wt = [], {}, {}
     for older, newer in OVERLAP_PAIRS:
         pairs = [
             (a, b)
@@ -175,6 +180,11 @@ def near_date_diagnostic(
                         xb["indices"][m][name][b[1]], xb["valid"][b[1]], inside,
                     )  # fmt: skip
                     pool.setdefault((older, newer, m, name), []).append(d)
+                    ids = np.flatnonzero((xa["valid"][a[1]] & xb["valid"][b[1]] & inside).ravel())
+                    w = wt.setdefault((older, newer, m, name), ([], [], []))
+                    w[0].append(d)
+                    w[1].append(ids)
+                    w[2].append(f"{a[2]}_{a[3]}")
                     rows.append(
                         {"older": older, "newer": newer, "method": m, "index": name,
                          "date_older": a[3], "date_newer": b[3], "gap_days": gap,
@@ -185,7 +195,11 @@ def near_date_diagnostic(
          "n_pairs": len(v), **C.summarise_differences(np.concatenate(v))}
         for k, v in pool.items()
     ]  # fmt: skip
-    return pd.DataFrame(rows), pd.DataFrame(pooled)
+    weighting = [
+        {"older": k[0], "newer": k[1], "method": k[2], "index": k[3], **C.weighting_summary(*v)}
+        for k, v in wt.items()
+    ]
+    return pd.DataFrame(rows), pd.DataFrame(pooled), pd.DataFrame(weighting)
 
 
 def write_stacks(out: Path, years: list[int], methods: list[str], geobox: Any) -> list[str]:
@@ -247,6 +261,11 @@ resumes: a season-year is skipped when its items, harmonisation variants, grid, 
   {res["years"][1]}.
 - Scaling DN x 0.0000275 - 0.2 once; QA_PIXEL clear (bits 0, 1, 3, 4, 5; bit 2 on L8/9) and
   QA_RADSAT ok.
+- `near_date_pairs.csv`: same-pixel differences (newer minus older sensor) between scenes at most
+  {NEAR_DATE_MAX_DAYS} days apart, both valid, from the per-scene archives, per pair, index and
+  variant (n pixels, median, IQR). `near_date_pooled.csv` pools the pixels of each sensor pair;
+  `near_date_weighting.csv` compares pooled, per-pair-median and per-pair-mean summaries and counts
+  pixels used in several pairs. None of them chooses a weighting (ADR 0020).
 - Harmonisation variants on disk: {", ".join(res["methods"])}.
 - Versions: {_versions()}; the resolved environment is `environment.explicit.txt`.
 - Run finished {res["finished_utc"]}; peak RSS {res["peak_rss_mb"]} MB; numbers in
@@ -256,6 +275,7 @@ Files: `ls_<sy>_indices_<method>.tif` (nbr, ndmi, ndvi, *_swm), `ls_<sy>_obs.tif
 outside AOI), `ls_<sy>_shadow.tif` (ADR 0022), `<index>_<method>_stack.tif` (band per season-year),
 `baseline_preslcoff_<method>*.tif`, `scenes/ls_<sy>.npz` (bit-packed valid masks + per-scene
 indices + sun angles), `scenes_used.csv`, `composite_summary.csv`, `overlap_diagnostic.csv`,
+`near_date_pairs.csv`, `near_date_pooled.csv`, `near_date_weighting.csv`,
 `sun_angle_check.csv`, `item_counts.csv`, `meta/*.json`, `run_summary.json`.
 {cold}"""
     p = out / "README.md"
@@ -417,7 +437,9 @@ def run_all(
     archives = {sy: out / "scenes" / f"ls_{sy}.npz" for sy in years}
     ov = overlap_diagnostic(archives, methods, inside)
     ov.to_csv(out / "overlap_diagnostic.csv", index=False)
-    nd, nd_pool = near_date_diagnostic(archives, methods, inside)
+    nd, nd_pool, nd_wt = near_date_diagnostic(archives, methods, inside)
+    nd_wt.to_csv(out / "near_date_weighting.csv", index=False)
+    res["near_date_weighting"] = nd_wt.to_dict("records")
     nd.to_csv(out / "near_date_pairs.csv", index=False)
     nd_pool.to_csv(out / "near_date_pooled.csv", index=False)
     res["near_date_pooled"] = nd_pool.to_dict("records")

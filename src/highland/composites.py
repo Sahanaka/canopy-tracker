@@ -1061,3 +1061,44 @@ def summarise_differences(d: NDArray[np.floating]) -> dict[str, float]:
         return {"n_pixels": 0, "median": float("nan"), "p25": float("nan"), "p75": float("nan")}
     q = np.percentile(d, [25, 50, 75])
     return {"n_pixels": int(d.size), "median": float(q[1]), "p25": float(q[0]), "p75": float(q[2])}
+
+
+def weighting_summary(
+    diffs: Sequence[NDArray[np.floating]],
+    pixel_ids: Sequence[NDArray[np.integer]],
+    scene_keys: Sequence[str],
+) -> dict[str, object]:
+    """Return how the choice of weighting changes the summary of several pair-difference sets.
+
+    `diffs[k]` are the differences (unitless) of pair k at flat pixel indices `pixel_ids[k]`, and
+    `scene_keys[k]` names the older scene of the pair. Reports the pooled median (every pixel of
+    every pair), the median and the mean of the per-pair medians (pairs with pixels only), the
+    unique pixel count, how many pixels are counted more than once (and the maximum multiplicity),
+    and the share of pooled pixels contributed by the most frequent older scene. It does not
+    choose a weighting.
+    """
+    keep = [k for k in range(len(diffs)) if len(diffs[k]) > 0]
+    if not keep:
+        return {"n_pairs_with_pixels": 0}
+    d = np.concatenate([diffs[k] for k in keep])
+    ids = np.concatenate([pixel_ids[k] for k in keep])
+    meds = np.array([np.median(diffs[k]) for k in keep])
+    _, counts = np.unique(ids, return_counts=True)
+    by_scene: dict[str, int] = {}
+    for k in keep:
+        by_scene[scene_keys[k]] = by_scene.get(scene_keys[k], 0) + len(diffs[k])
+    top = max(by_scene, key=lambda s: by_scene[s])
+    return {
+        "n_pairs_with_pixels": len(keep),
+        "pooled_pixels": int(d.size),
+        "unique_pixels": int(counts.size),
+        "multi_counted_pixels": int((counts > 1).sum()),
+        "max_multiplicity": int(counts.max()),
+        "pooled_median": float(np.median(d)),
+        "median_of_pair_medians": float(np.median(meds)),
+        "mean_of_pair_medians": float(np.mean(meds)),
+        "pair_median_min": float(meds.min()),
+        "pair_median_max": float(meds.max()),
+        "top_older_scene": top,
+        "top_older_scene_share": float(by_scene[top] / d.size),
+    }

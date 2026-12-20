@@ -400,3 +400,20 @@ def test_near_date_difference_and_summary() -> None:
     s = C.summarise_differences(np.array([0.0, 0.1, 0.2, 0.3], np.float32))
     assert s["n_pixels"] == 4 and s["median"] == pytest.approx(0.15) and s["p25"] < s["p75"]
     assert C.summarise_differences(np.array([], np.float32))["n_pixels"] == 0
+
+
+def test_weighting_summary_flips_with_weighting_and_counts_repeats() -> None:
+    # pair 0: 6 pixels at +0.1 (ids 0-5); pair 1: 3 pixels at -0.1 (ids 4-6, 4 and 5 repeated);
+    # pair 2: 1 pixel at -0.2 (id 9); pair 3: empty.
+    diffs = [np.full(6, 0.1), np.full(3, -0.1), np.array([-0.2]), np.array([])]
+    ids = [np.arange(6), np.array([4, 5, 6]), np.array([9]), np.array([], int)]
+    r = C.weighting_summary(diffs, ids, ["a", "b", "a", "c"])
+    assert r["n_pairs_with_pixels"] == 3 and r["pooled_pixels"] == 10
+    assert r["unique_pixels"] == 8 and r["multi_counted_pixels"] == 2 and r["max_multiplicity"] == 2
+    assert r["pooled_median"] == pytest.approx(0.1)  # 6 of 10 pixels are +0.1
+    assert r["median_of_pair_medians"] == pytest.approx(-0.1)  # per pair: +0.1, -0.1, -0.2
+    assert r["mean_of_pair_medians"] == pytest.approx(-0.2 / 3)
+    assert r["top_older_scene"] == "a" and r["top_older_scene_share"] == pytest.approx(0.7)
+    assert C.weighting_summary([np.array([])], [np.array([], int)], ["a"]) == {
+        "n_pairs_with_pixels": 0
+    }

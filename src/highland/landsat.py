@@ -129,9 +129,9 @@ def load_roy_table(path: str | Path) -> dict[str, tuple[float, float]]:
     Columns band,slope,intercept (reflectance 0-1; OLI = intercept + slope * ETM+). The numbers
     must be copied from the paper, never typed from memory; there are no defaults in the code.
     The file must start with provenance comment lines `# paper: ...`, `# table: ...`,
-    `# regression: OLS|RMA` and `# direction: ETM+ to OLI`; a missing key, a regression other
-    than OLS or another direction raises. Also raises on a missing column or on a band of
-    LS_BANDS without a row.
+    `# regression: OLS` (RMA is refused) and `# direction: ETM+ to OLI`; a missing key, a
+    regression other than OLS or another direction raises. Also raises on a missing column or
+    on a band of LS_BANDS without a row.
     """
     with open(path, newline="") as f:
         lines = f.read().splitlines()

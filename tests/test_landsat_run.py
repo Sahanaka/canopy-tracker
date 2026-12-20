@@ -116,9 +116,11 @@ def test_near_date_diagnostic_pairs_within_gap(tmp_path) -> None:
         z = dict(np.load(p))
         z["date_local"] = np.array(dates)
         np.savez_compressed(p, **z)
-    nd, pooled = R.near_date_diagnostic({2013: pa, 2014: pb}, ["none"], np.ones((3, 4), bool))
+    nd, pooled, wt = R.near_date_diagnostic({2013: pa, 2014: pb}, ["none"], np.ones((3, 4), bool))
     row = nd[nd["index"] == "nbr"]
     assert len(row) == 1 and row.iloc[0]["gap_days"] == 3 and row.iloc[0]["n_pixels"] == 12
     assert row.iloc[0]["median"] == pytest.approx(0.3)  # 0.5 - 0.2, not the 30-day-apart 0.9 scene
     p = pooled[(pooled["index"] == "nbr") & (pooled["newer"] == "landsat-8")].iloc[0]
     assert p["n_pairs"] == 1 and p["n_pixels"] == 12
+    w = wt[(wt["index"] == "nbr") & (wt["newer"] == "landsat-8")].iloc[0]
+    assert w["unique_pixels"] == 12 and w["multi_counted_pixels"] == 0
