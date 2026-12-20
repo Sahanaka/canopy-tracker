@@ -744,11 +744,14 @@ def annual_landsat(
     `dem_ctx` holds 'dem_buf' (m), 'buf_cells' and 'z_min' (see landsat_run.dem_context).
     Resumable via the parameter dict. Returns the observation-count COG path.
     """
+    import resource
+    import time
     from concurrent.futures import ThreadPoolExecutor
 
     from highland import terrain as T
     from highland.inventory import aoi_hash
 
+    t_start = time.time()
     out = Path(out_dir)
     groups = landsat_year_groups(items, sy)
     if not groups:
@@ -894,7 +897,19 @@ def annual_landsat(
     paths["meta"].parent.mkdir(parents=True, exist_ok=True)
     paths["meta"].write_text(
         json.dumps(
-            {"params": params, "summary": summary, "scenes": scenes}, default=_plain, indent=1
+            {
+                "params": params,
+                "summary": summary,
+                "scenes": scenes,
+                "timing": {
+                    "seconds": round(time.time() - t_start, 1),
+                    "maxrss_mb": round(
+                        resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1
+                    ),
+                },
+            },
+            default=_plain,
+            indent=1,
         )
     )
     return paths["obs"]

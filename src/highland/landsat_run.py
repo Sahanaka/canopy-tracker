@@ -151,6 +151,45 @@ def write_stacks(out: Path, years: list[int], methods: list[str], geobox: Any) -
     return written
 
 
+def write_readme(out: Path, res: dict[str, Any]) -> Path:
+    """Write outputs/M1.5/README.md: how the files were produced (commands, inputs, layout)."""
+    roy = res.get("roy_table")
+    flag = f" --roy-table {roy['path']}" if roy else ""
+    cold = (
+        "\n`run_summary_cold.json` is the summary of the first (cold) invocation; later resumed\n"
+        "invocations overwrite `run_summary.json`, keeping per-year timings from `meta/*.json`.\n"
+        if (out / "run_summary_cold.json").exists()
+        else ""
+    )
+    text = f"""# outputs/M1.5 - Landsat annual composites (30 m, EPSG:32644)
+
+Produced by `python -m highland.landsat_run{flag}` from the
+repository root (docs/plans/M1.5.md; ADRs 0019-0022). Generated files, git-ignored. Re-running
+resumes: a season-year is skipped when its items, harmonisation variants, grid, AOI and DEM match.
+
+- Search: Planetary Computer `landsat-c2-l2`, {res["items"]["search"][0]} to
+  {res["items"]["search"][1]}, {res["items"]["n_items"]} items,
+  {res["items"]["n_t1"]} in tier T1 used (`items_sha256`
+  {res["items"]["items_sha256"][:16]}...). Cached in `cache/items_landsat.json`.
+- Year = season-year Dec(y-1)-Nov(y), local (Asia/Colombo) dates; {res["years"][0]} to
+  {res["years"][1]}.
+- Scaling DN x 0.0000275 - 0.2 once; QA_PIXEL clear (bits 0, 1, 3, 4, 5; bit 2 on L8/9) and
+  QA_RADSAT ok.
+- Harmonisation variants on disk: {", ".join(res["methods"])}.
+- Run finished {res["finished_utc"]}; peak RSS {res["peak_rss_mb"]} MB; numbers in
+  `run_summary.json`.
+
+Files: `ls_<sy>_indices_<method>.tif` (nbr, ndmi, ndvi, *_swm), `ls_<sy>_obs.tif` (uint16, 65535 =
+outside AOI), `ls_<sy>_shadow.tif` (ADR 0022), `<index>_<method>_stack.tif` (band per season-year),
+`baseline_preslcoff_<method>*.tif`, `scenes/ls_<sy>.npz` (bit-packed valid masks + per-scene
+indices + sun angles), `scenes_used.csv`, `composite_summary.csv`, `overlap_diagnostic.csv`,
+`sun_angle_check.csv`, `item_counts.csv`, `meta/*.json`, `run_summary.json`.
+{cold}"""
+    p = out / "README.md"
+    p.write_text(text)
+    return p
+
+
 def run_all(
     root: str | Path,
     out_dir: str | Path | None = None,
@@ -249,8 +288,15 @@ def run_all(
             "maxrss_mb": round(_rss_mb(), 1),
         }
         log.info("season-year %d done in %.1f s", sy, time.time() - ty)
+    for sy in years:  # a resumed run keeps the timing recorded when the year was computed
+        rec = json.loads((out / "meta" / f"ls_{sy}.json").read_text()).get("timing")
+        if rec:
+            per_year[str(sy)] = rec
     timings["years"] = per_year
     _timed(timings, "annual", t0)
+    timings["annual"]["seconds_this_invocation"] = timings["annual"]["seconds"]
+    timings["annual"]["seconds"] = round(sum(v["seconds"] for v in per_year.values()), 1)
+    timings["annual"]["maxrss_mb"] = max(v["maxrss_mb"] for v in per_year.values())
 
     # ---- collect -------------------------------------------------------------------------------
     t0 = time.time()
@@ -321,6 +367,7 @@ def run_all(
     res["peak_rss_mb"] = round(_rss_mb(), 1)
     res["finished_utc"] = pd.Timestamp.now("UTC").isoformat()
     (out / "run_summary.json").write_text(json.dumps(res, indent=1, default=float))
+    write_readme(out, res)
     return res
 
 
