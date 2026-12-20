@@ -13,6 +13,7 @@ import json
 import math
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -454,6 +455,143 @@ def min_over_valid(valid: Bool, x: F32) -> F32:
 SHADOW_BANDS = ("shadow_share", "n_shadow", "cos_i_mean", "cos_i_min")
 
 
+def aggregate_shadow(valid: Bool, shadow: Bool, cos_i: F32, inside: Bool) -> F32:
+    """Return (4, y, x) float32 SHADOW_BANDS over axis 0 of (t, y, x) stacks; NaN outside the AOI.
+
+    shadow_share (0-1) and n_shadow (count) use the valid & shadowed observations, cos_i_mean and
+    cos_i_min ([-1, 1]) the valid ones; NaN where a pixel has no valid observation.
+    """
+    v = valid & inside
+    n_sh, share = shadow_share(v, shadow)
+    bands = np.stack(
+        [share, n_sh.astype(np.float32), mean_over_valid(v, cos_i), min_over_valid(v, cos_i)]
+    ).astype(np.float32)
+    bands[:, ~inside] = np.nan
+    return bands
+
+
+def stack_shadow(
+    valid: Bool,
+    az: Sequence[float],
+    elev: Sequence[float],
+    dem_buf: NDArray[np.floating],
+    buf_cells: int,
+    inside: Bool,
+    res: float = TERRAIN_RES_M,
+    step_frac: float = 0.5,
+    z_cap: float | None = HIGHEST_POINT_M,
+    check_buffer: bool = True,
+    z_min: float | None = None,
+) -> tuple[F32, list[dict[str, float]]]:
+    """Return ((4, y, x) SHADOW_BANDS, per-scene stats) for a (t, y, x) valid stack on its own grid.
+
+    Like composite_shadow but with no 30 m -> 10 m step: the grid of `valid` is the DEM grid
+    (Landsat, `res` m) and `dem_buf` is that grid padded by `buf_cells` on every side. Sun
+    angles az, elev are per scene (deg, azimuth 0-360 clockwise from north, elevation 0-90).
+    """
+    nt = valid.shape[0]
+    if len(az) != nt or len(elev) != nt:
+        raise ValueError("One sun azimuth and elevation per scene is needed.")
+    ny, nx = valid.shape[1:]
+    if dem_buf.shape != (ny + 2 * buf_cells, nx + 2 * buf_cells):
+        raise ValueError(f"dem_buf {dem_buf.shape} is not the {(ny, nx)} grid + {buf_cells} cells.")
+    shadow = np.zeros(valid.shape, dtype=bool)
+    cos_i = np.zeros(valid.shape, dtype=np.float32)
+    n_inside = int(inside.sum())
+    stats: list[dict[str, float]] = []
+    for t in range(nt):
+        sc = scene_shadow(
+            dem_buf,
+            res,
+            float(az[t]),
+            float(elev[t]),
+            buf_cells,
+            step_frac,
+            z_cap,
+            check_buffer,
+            z_min,
+        )
+        shadow[t], cos_i[t] = sc["any"], sc["cos_i"]
+        v = valid[t] & inside
+        stats.append(
+            {
+                "share_self": float((sc["self"] & inside).sum() / n_inside),
+                "share_cast": float((sc["cast"] & inside).sum() / n_inside),
+                "share_any": float((sc["any"] & inside).sum() / n_inside),
+                "n_valid": int(v.sum()),
+                "valid_shadowed_share": float((v & sc["any"]).sum() / v.sum()) if v.any() else None,
+            }
+        )
+    return aggregate_shadow(valid, shadow, cos_i, inside), stats
+
+
+def solar_position(dt_utc: datetime, lon: float, lat: float) -> tuple[float, float]:
+    """Return (azimuth, elevation) of the sun in deg at a UTC time and place (lon, lat in deg).
+
+    Azimuth is 0-360 clockwise from north, elevation is geometric (no refraction); east and north
+    are positive.
+
+    NOAA Global Monitoring Laboratory solar calculator equations (Meeus-based, about 0.01 deg).
+    """
+    if dt_utc.tzinfo is None:
+        raise ValueError("dt_utc must be timezone-aware.")
+    t = dt_utc.astimezone(UTC)
+    jd = t.timestamp() / 86400.0 + 2440587.5
+    c = (jd - 2451545.0) / 36525.0
+    l0 = (280.46646 + c * (36000.76983 + c * 0.0003032)) % 360.0
+    m = math.radians(357.52911 + c * (35999.05029 - 0.0001537 * c))
+    e = 0.016708634 - c * (0.000042037 + 0.0000001267 * c)
+    eq_c = (
+        math.sin(m) * (1.914602 - c * (0.004817 + 0.000014 * c))
+        + math.sin(2 * m) * (0.019993 - 0.000101 * c)
+        + math.sin(3 * m) * 0.000289
+    )
+    omega = math.radians(125.04 - 1934.136 * c)
+    lam = math.radians(l0 + eq_c - 0.00569 - 0.00478 * math.sin(omega))
+    eps0 = 23.0 + (26.0 + (21.448 - c * (46.815 + c * (0.00059 - c * 0.001813))) / 60.0) / 60.0
+    eps = math.radians(eps0 + 0.00256 * math.cos(omega))
+    decl = math.asin(math.sin(eps) * math.sin(lam))
+    y = math.tan(eps / 2.0) ** 2
+    l0r = math.radians(l0)
+    eot_min = 4.0 * math.degrees(
+        y * math.sin(2 * l0r)
+        - 2 * e * math.sin(m)
+        + 4 * e * y * math.sin(m) * math.cos(2 * l0r)
+        - 0.5 * y * y * math.sin(4 * l0r)
+        - 1.25 * e * e * math.sin(2 * m)
+    )
+    utc_min = t.hour * 60.0 + t.minute + t.second / 60.0 + t.microsecond / 6e7
+    tst = (utc_min + eot_min + 4.0 * lon) % 1440.0
+    ha = math.radians(tst / 4.0 - 180.0)
+    phi = math.radians(lat)
+    cos_zen = math.sin(phi) * math.sin(decl) + math.cos(phi) * math.cos(decl) * math.cos(ha)
+    elev = 90.0 - math.degrees(math.acos(max(-1.0, min(1.0, cos_zen))))
+    az = math.degrees(
+        math.atan2(math.sin(ha), math.cos(ha) * math.sin(phi) - math.tan(decl) * math.cos(phi))
+    )
+    return (az + 180.0) % 360.0, elev
+
+
+SUN_ANGLE_TOL_DEG = 1.01  # ADR 0016 (D5): slope noise implied by a 2 m relative DEM accuracy
+
+
+def sun_angle_difference(
+    az_a: float, elev_a: float, az_b: float, elev_b: float
+) -> dict[str, float]:
+    """Return the sun-angle differences a - b in deg: d_az (wrapped to +-180), d_elev, slope_equiv.
+
+    slope_equiv_deg = max(|d_elev|, |d_az| sin(zenith of b)), the ADR 0016 criterion quantity.
+    """
+    d_az = (az_a - az_b + 180.0) % 360.0 - 180.0
+    d_el = elev_a - elev_b
+    sin_z = math.cos(math.radians(elev_b))
+    return {
+        "d_az": d_az,
+        "d_elev": d_el,
+        "slope_equiv_deg": max(abs(d_el), abs(d_az) * sin_z),
+    }
+
+
 def load_clear_masks(path: str | Path) -> dict[str, Any]:
     """Load an M1.2 clear-mask npz: bool 'valid' (t, y, x), 'acq_ids', sun 'az'/'elev' (deg)."""
     z = np.load(path)
@@ -555,15 +693,7 @@ def composite_shadow(
         )
     valid &= inside
     n_sh, share = shadow_share(valid, shadow)
-    bands = np.stack(
-        [
-            share,
-            n_sh.astype(np.float32),
-            mean_over_valid(valid, cos_i),
-            min_over_valid(valid, cos_i),
-        ]
-    ).astype(np.float32)
-    bands[:, ~inside] = np.nan
+    bands = aggregate_shadow(valid, shadow, cos_i, inside)
     write_cog(
         bands,
         tif,
