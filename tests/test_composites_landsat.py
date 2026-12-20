@@ -371,3 +371,19 @@ def test_baseline_composite_uses_scenes_before_cutoff_only(tmp_path, monkeypatch
         C.baseline_composite(
             [out / "scenes" / "ls_2003.npz"], out, GB, _inside(), _dem_ctx(), "none", "2001-01-01"
         )
+
+
+def test_paired_sensor_difference() -> None:
+    # pixel 0: L7 median 0.2, L8 0.5 -> +0.3; pixel 1 has no L8 (excluded); pixel 2 is outside.
+    idx = np.array([[[0.1, 0.4, 0.0]], [[0.3, 0.4, 0.0]], [[0.5, np.nan, 0.9]]], np.float32)
+    valid = np.array([[[1, 1, 0]], [[1, 1, 0]], [[1, 0, 1]]], bool)
+    inside = np.array([[True, True, False]])
+    r = C.paired_sensor_difference(
+        idx, valid, ["landsat-7", "landsat-7", "landsat-8"], "landsat-7", "landsat-8", inside
+    )
+    assert r["n_pixels"] == 1 and r["median"] == pytest.approx(0.3, abs=1e-6)
+    assert r["n_a_median"] == 2 and r["n_b_median"] == 1
+    none = C.paired_sensor_difference(
+        idx, valid, ["landsat-7"] * 3, "landsat-7", "landsat-8", inside
+    )
+    assert none["n_pixels"] == 0 and np.isnan(none["median"])

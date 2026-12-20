@@ -791,6 +791,10 @@ def annual_landsat(
                 "sun_elevation_deg": sun["elev"],
                 "sun_source": sun["source"],
                 "sun_slope_equiv_deg": sun["slope_equiv_deg"],
+                **{
+                    f"sun_{k}": sun[k]
+                    for k in ("stac_az", "stac_elev", "calc_az", "calc_elev", "d_az", "d_elev")
+                },
                 **r["diag"],  # type: ignore[arg-type]
             }
         )
@@ -976,3 +980,35 @@ def baseline_composite(
         ),
         "nbr_aoi_median": float(np.nanmedian(comp["nbr"][inside])),
     }
+
+
+def paired_sensor_difference(
+    index: NDArray[np.floating],
+    valid: NDArray[np.bool_],
+    platforms: Sequence[str],
+    a: str,
+    b: str,
+    inside: NDArray[np.bool_],
+) -> dict[str, float]:
+    """Return the median paired difference (b - a, unitless) of per-pixel sensor medians.
+
+    `index` and `valid` are (t, y, x); the medians of platform a and platform b scenes are taken
+    per pixel and compared only where both have at least one valid observation inside the AOI.
+    Returns n_pixels, median, p25, p75 of the difference and the median counts per sensor.
+    """
+    plat = np.asarray(platforms)
+    ma, mb = (plat == a)[:, None, None] & valid, (plat == b)[:, None, None] & valid
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med_a = np.nanmedian(np.where(ma, index, np.nan), axis=0)
+        med_b = np.nanmedian(np.where(mb, index, np.nan), axis=0)
+    both = inside & (ma.sum(0) > 0) & (mb.sum(0) > 0)
+    out: dict[str, float] = {"n_pixels": int(both.sum())}
+    if not both.any():
+        return {**out, "median": float("nan"), "p25": float("nan"), "p75": float("nan")}
+    d = (med_b - med_a)[both]
+    q = np.percentile(d, [25, 50, 75])
+    out.update({"median": float(q[1]), "p25": float(q[0]), "p75": float(q[2])})
+    out["n_a_median"] = float(np.median(ma.sum(0)[both]))
+    out["n_b_median"] = float(np.median(mb.sum(0)[both]))
+    return out
