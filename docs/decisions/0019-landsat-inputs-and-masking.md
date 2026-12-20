@@ -36,6 +36,7 @@ Sources read: USGS LSDS-1618 v4.0 (L4-7) Tables 5-1, 5-5, 5-6, 5-7 and sections 
 
 ## Consequences
 
+- **Cirrus asymmetry and cloud edges act together.** L8/L9 mask thin cirrus and L5/L7 cannot, and valid edge pixels next to masked cloud have a lower NBR (median -0.010); an era-boundary step test in M1.6 (ADR 0020) must consider both, not only the sensor offset.
 - Cloud and shadow leakage into the annual median is limited by the number of observations, not by extra dilation: see the thin flag (ADR 0021). Years with fewer than three observations cannot reject a contaminated value.
 - The L5/L7 versus L8/L9 cirrus asymmetry and the different surface-reflectance processors (LEDAPS for L4-7, LaSRC for L8-9; LSDS-1619 Table 1-1) are sensor-era effects that M1.6 must test at the era boundaries (ADR 0020).
 - Revisit D1 if T2 scenes are wanted for a gap (they add 0.04 % of the clear coverage here), D2 if the edge difference matters for a disturbance result, and D5 if a later composite shows many out-of-range values.
