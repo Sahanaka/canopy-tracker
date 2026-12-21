@@ -1,6 +1,6 @@
 # 0019 — Landsat inputs, tier, scaling and masking
 
-- **Status:** proposed (recommendations D1, D2 and D5 of docs/plans/M1.5.md; owner approved the plan on 2026-12-20, this ADR awaits acceptance)
+- **Status:** accepted by the owner on 2026-12-21 (recommendations D1, D2 and D5 of docs/plans/M1.5.md)
 - **Date:** 2026-12-20
 - **Task:** M1.5
 
