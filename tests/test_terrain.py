@@ -404,3 +404,91 @@ def test_z_min_aoi_includes_partial_edge_cells() -> None:
     assert T.z_min_aoi(dem, inside) == 1100.0  # corner cell no longer contains an AOI pixel
     with pytest.raises(ValueError):
         T.z_min_aoi(np.zeros((5, 5)), inside)
+
+
+def _stack_case(nb: int = 3, n30: int = 10):
+    fine = GeoBox((3 * n30, 3 * n30), Affine(10.0, 0, 489180.0, 0, -10.0, 758070.0), "EPSG:32644")
+    coarse = T.nested_geobox(fine, 3, buffer_m=nb * RES)
+    z = _half_plane(coarse.shape[0], coarse.shape[0] // 2 + 4, 120.0)
+    rng = np.random.default_rng(1)
+    valid30 = rng.random((3, n30, n30)) > 0.3
+    inside30 = np.ones((n30, n30), bool)
+    inside30[:, :2] = False
+    return fine, z, valid30, inside30
+
+
+def test_stack_shadow_equals_composite_shadow_on_nested_grid(tmp_path: Path) -> None:
+    import rasterio
+
+    nb = 3
+    fine, z, valid30, inside30 = _stack_case(nb)
+    az, el = [90.0, 90.0, 270.0], [30.0, 60.0, 30.0]
+    bands, stats = T.stack_shadow(
+        valid30, az, el, z, nb, inside30, RES, z_cap=120.0, check_buffer=False
+    )
+    assert bands.shape == (4, 10, 10) and bands.dtype == np.float32 and len(stats) == 3
+    valid_f = T.to_fine(valid30, 3)
+    npz = tmp_path / "w.npz"
+    np.savez_compressed(
+        npz,
+        packed=np.packbits(valid_f, axis=-1),
+        shape=np.array(valid_f.shape),
+        acq_ids=np.array(["a", "b", "c"]),
+        sun_azimuth_deg=np.array(az, np.float32),
+        sun_elevation_deg=np.array(el, np.float32),
+    )
+    tif = T.composite_shadow(
+        npz, z, nb, fine, T.to_fine(inside30, 3), tmp_path / "o", z_cap=120.0, check_buffer=False
+    )
+    with rasterio.open(tif) as ds:
+        ref = ds.read()
+    np.testing.assert_allclose(ref[:, ::3, ::3], bands, equal_nan=True, atol=1e-6)
+    assert np.isnan(bands[:, :, :2]).all()
+
+
+def test_stack_shadow_checks_shapes_and_buffer() -> None:
+    _, z, valid30, inside30 = _stack_case(3)
+    with pytest.raises(ValueError, match="one sun azimuth|One sun"):
+        T.stack_shadow(valid30, [90.0], [30.0], z, 3, inside30, RES)
+    with pytest.raises(ValueError, match="grid"):
+        T.stack_shadow(valid30, [90.0] * 3, [30.0] * 3, z, 2, inside30, RES)
+    # default guard: this DEM is far too shallow a buffer for a 44 deg sun and z_cap 2527 m
+    with pytest.raises(ValueError, match="narrower"):
+        T.stack_shadow(valid30, [90.0] * 3, [44.0] * 3, z, 3, inside30, RES)
+
+
+# Reference values from pvlib 0.16.2 (NREL SPA, Reda & Andreas 2004, get_solarposition with
+# method="nrel_numpy"), geometric elevation = its `elevation` column; computed 2026-12-20.
+SPA_REF = [
+    ("2003-12-25T04:50:00+00:00", 6.85, 81.0, 140.3207, 50.2185),
+    ("2023-06-21T04:50:00+00:00", 6.85, 81.0, 54.4107, 59.2727),
+    ("2013-03-20T04:55:00+00:00", 6.85, 81.0, 103.3143, 62.0605),
+]
+
+
+@pytest.mark.parametrize(("when", "lat", "lon", "az", "el"), SPA_REF)
+def test_solar_position_matches_nrel_spa(when: str, lat: float, lon: float, az: float, el: float):
+    from datetime import datetime
+
+    a, e = T.solar_position(datetime.fromisoformat(when), lon, lat)
+    assert a == pytest.approx(az, abs=0.05)
+    assert e == pytest.approx(el, abs=0.05)
+
+
+def test_solar_position_invariants_and_naive_time() -> None:
+    from datetime import UTC, datetime
+
+    # Equinox at the equator: the sun is due east in the morning and due west in the afternoon.
+    a, e = T.solar_position(datetime(2023, 3, 20, 9, 0, tzinfo=UTC), 0.0, 0.0)
+    assert 80 < a < 100 and 0 < e < 50  # equinox morning, near the equator: due east, rising
+    a, e = T.solar_position(datetime(2023, 3, 20, 15, 0, tzinfo=UTC), 0.0, 0.0)
+    assert 260 < a < 280 and 0 < e < 50
+    with pytest.raises(ValueError):
+        T.solar_position(datetime(2023, 3, 20, 9, 0), 0.0, 0.0)
+
+
+def test_sun_angle_difference_wraps_azimuth() -> None:
+    d = T.sun_angle_difference(359.5, 50.0, 0.5, 50.5)
+    assert d["d_az"] == pytest.approx(-1.0)
+    assert d["d_elev"] == pytest.approx(-0.5)
+    assert d["slope_equiv_deg"] == pytest.approx(max(0.5, 1.0 * np.cos(np.radians(50.5))))

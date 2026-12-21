@@ -270,3 +270,44 @@ def test_src_nodata_zero_reader_overrides_and_driver_wraps() -> None:
     assert seen["cfg"].resampling == "bilinear" and seen["gbox"] == "gbox"
     assert seen["kw"] == {"selection": None}
     assert hasattr(_s2_reader_driver(), "open")
+
+
+def _tiered(tier: str | None, n: int) -> pystac.Item:
+    props = {"platform": "landsat-8"}
+    if tier is not None:
+        props["landsat:collection_category"] = tier
+    return pystac.Item(
+        id=f"ls_{n}", geometry=None, bbox=None, datetime=datetime(2023, 1, n, tzinfo=UTC),
+        properties=props,
+    )  # fmt: skip
+
+
+def test_filter_tier_default_t1_and_missing_dropped() -> None:
+    from highland.stac import filter_tier
+
+    items = [_tiered("T1", 1), _tiered("T2", 2), _tiered("RT", 3), _tiered(None, 4)]
+    kept, dropped = filter_tier(items)
+    assert [i.id for i in kept] == ["ls_1"]
+    assert [i.id for i in dropped] == ["ls_2", "ls_3", "ls_4"]
+    kept2, _ = filter_tier(items, ("t1", "T2"))
+    assert [i.id for i in kept2] == ["ls_1", "ls_2"]
+
+
+def test_load_landsat_acquisition_rejects_unknown_band_and_foreign_crs() -> None:
+    from highland.stac import load_landsat_acquisition
+
+    it = pystac.Item(
+        id="x", geometry=None, bbox=None, datetime=datetime(2023, 1, 1, tzinfo=UTC),
+        properties={"platform": "landsat-8"},
+    )  # fmt: skip
+    it.add_asset(
+        "qa_pixel",
+        pystac.Asset(
+            href="x.tif",
+            extra_fields={"proj:code": "EPSG:32643", "proj:transform": [30, 0, 0, 0, -30, 0]},
+        ),
+    )
+    with pytest.raises(ValueError, match="Unknown Landsat bands"):
+        load_landsat_acquisition([it], None, bands=["blue"])  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="not EPSG:32644"):
+        load_landsat_acquisition([it], None)  # type: ignore[arg-type]

@@ -151,3 +151,27 @@ def test_keep_m12_is_keep2() -> None:
     assert list(np.flatnonzero(scl_clear(scl))) == [4, 5, 6]
     assert list(np.flatnonzero(scl_clear(scl, True, True))) == [2, 4, 5, 6, 7]
     assert list(np.flatnonzero(scl_clear(scl, False, True))) == [4, 5, 6, 7]
+
+
+def test_qa_documented_example_values_l89() -> None:
+    # LSDS-1619 Table 6-3 example values (L8-9), re-decoded bit by bit:
+    # 21824 = bits 6,8,10,12,14 (clear); 21826 = + dilated (1); 22280 = cloud (3);
+    # 23888 = cloud shadow (4); 30048 = snow (5); 54596 = cirrus (2) with bits 6,8,10,12,14,15.
+    vals = np.array([21824, 21826, 22280, 23888, 30048, 54596], np.uint16)
+    f = qa_flags(vals, "landsat-8")
+    assert f["dilated"].tolist() == [False, True, False, False, False, False]
+    assert f["cloud"].tolist() == [False, False, True, False, False, False]
+    assert f["shadow"].tolist() == [False, False, False, True, False, False]
+    assert f["snow"].tolist() == [False, False, False, False, True, False]
+    assert f["cirrus"].tolist() == [False, False, False, False, False, True]
+    assert qa_clear(vals, "landsat-9").tolist() == [True, False, False, False, False, False]
+    assert qa_clear(vals, "landsat-9", mask_cirrus=False).tolist() == [
+        True,
+        False,
+        False,
+        False,
+        False,
+        True,
+    ]
+    # Bit 2 is not cirrus on L4-7: the same value is not flagged there.
+    assert qa_clear(vals[-1:], "landsat-5").tolist() == [True]
