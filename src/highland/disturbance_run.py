@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Scripted M1.6 run: disturbance detection on the 30 m annual NBR stack (outputs/M1.6/).
 
 `python -m highland.disturbance_run [--force]` reads outputs/M1.5 (annual stacks, per-year counts,
@@ -35,6 +36,7 @@ REBUILD_AFTER = "2003-05-31"  # last day of the L7 SLC failure date; baseline en
 BASELINE_YEARS = (2000, 2001, 2002, 2003)  # season-years touched by baseline scenes (ADR 0021)
 # Drop years whose pair crosses a sensor-era change (plan D4; composite_summary.csv sensor means).
 ERA_BOUNDARY_DROP_YEARS = (2012, 2013, 2014, 2022)
+Q_ALT = (0.05, 0.20)  # counts-only sensitivities beside the chosen q
 Q_LEVELS = (0.05, 0.10, 0.20)  # candidate FDR levels shown to the owner (owner chooses, plan D3)
 K_GRID = tuple(np.round(np.arange(1.0, 25.01, 0.25), 2))  # noise-scale multiples (display grid)
 WC_TREE, WC_GRASS = 10, 30
@@ -151,7 +153,7 @@ FOREST_BANDS = (
     "baseline_ndvi",
     "early_forest",
     "forest_start",
-    "forest_intersection",
+    "forest_union",
 )
 
 
@@ -253,8 +255,8 @@ def forest_stage(root: Path, out: Path, m15: Path, m14: Path) -> dict[str, Any]:
         "wc_union": wc_union & inside,
         "baseline_ndvi": ndvi,
         "early_forest": early,
-        "forest_start": union & inside,
-        "forest_intersection": inter & inside,
+        "forest_start": inter & inside,  # primary mask: intersection (owner decision, ADR 0023)
+        "forest_union": union & inside,  # ADR 0018 union, kept as a sensitivity
     }
     write_cog(
         np.stack([np.asarray(layers[b], dtype=np.float32) for b in FOREST_BANDS]),
@@ -601,6 +603,53 @@ def threshold_stage(root: Path, out: Path, m15: Path, first_drop_year: int) -> d
     }
 
 
+def write_readme(out: Path, res: dict[str, Any]) -> Path:
+    """Write outputs/M1.6/README.md: how the layers were produced and what each band means."""
+    f, fm = res["final"], res["forest_mask"]
+    flags = "\n".join(f"  - bit {b}: `{n}`" for n, b in ch.FLAG_BITS.items())
+    txt = f"""# M1.6 disturbance detection v1 (30 m, EPSG:32644, Landsat grid of ADR 0017)
+
+Produced by `python -m highland.disturbance_run` (stages cached in `meta/`; `--force` reruns).
+Inputs: `outputs/M1.5` (annual NBR stack, harmonisation `none`, ADR 0020/0021) and `outputs/M1.4`.
+Generated files are git-ignored; every number in ADRs 0023-0026 comes from `run_summary.json`.
+
+Method in one paragraph: drop = NBR(year-1) - NBR(year) for consecutive season-years (Dec-Nov), NaN
+if either is missing. Each year pair is offset-corrected by its median over the forest mask and
+scaled by sigma = 1.4826 MAD (z). Only pairs with n_obs >= 3 in both years and drop years
+{f["first_drop_year"]}-2026 are searched. The largest corrected drop qualifies if z >= k, where k = {f["k"]}
+is the smallest multiple of the noise scale with a mirror-test FDR <= q = {f["q"]} (owner decision).
+Detections: {f["n_detected"]} cells ({f["area_ha"]:.1f} ha, {100 * f["share_of_mask_cells"]:.2f} % of mask cells).
+No accuracy is claimed; this is a detector with an estimated false-discovery rate, not validated in the field.
+
+## Files
+- `disturbance_year.tif` uint16, season-year of the qualifying largest drop; 0 = none/outside mask/outside AOI.
+- `disturbance_magnitude.tif` float32 (NaN = none): bands `drop_corr` (offset-corrected, NBR units),
+  `drop_raw` (NBR units), `z` (unitless).
+- `disturbance_layers.tif` float32, all AOI cells, unthresholded: the event pair is the qualifying largest drop,
+  else the largest eligible drop. Bands: detected, drop_year, drop_corr, z, pre_nbr, post_nbr, nbr_next,
+  season_matched_drop, season_matched_z, swm_drop, swm_z, slope_ts (NBR/yr, Theil-Sen over y..y+5),
+  yryr (De Keersmaecker et al. 2022, (NBR(y+5)-NBR(y))/5), n_rec, n_valid_years, n_eligible_pairs, d_cos_i,
+  shadow_share_pre, shadow_share_post, cos_i_mean_post.
+- `disturbance_flags.tif` uint16 bitfield (separate file because the dtype differs):
+{flags}
+  Event flags are set only for detected cells; `shadow_flag_either_year` for cells with an event pair;
+  `grass_both_wc` for every AOI cell (WorldCover grass fraction >= 0.5 in both 2020 and 2021).
+- `forest_start.tif` one band per mask component: wc_frac_2020/2021, grass_frac_2020/2021, wc_union,
+  baseline_ndvi, early_forest (baseline NDVI >= {fm["gmm_threshold"]:.4f}), forest_start (primary = wc_union AND
+  early_forest), forest_union (wc_union OR early_forest, sensitivity).
+- `terrain_landsat.tif` elevation (m, Copernicus DSM) and slope (degrees, Horn) on this grid, for M1.7.
+- Tables: year_pair_stats, era_step_test, threshold_curve (primary) and threshold_curve_union,
+  forest_mask_thresholds, sensitivity, year_histogram, flag_shares, terrain_by_cos_i, terrain_regression,
+  validation_sample (+ _scenes), fnf_agreement, s2_agreement; `run_summary.json`, `meta/`.
+- `environment.explicit.txt` the package list of the run.
+
+3D is not used. Openings in 2000-2004 and before are not searched (baseline scenes, 2003 rebuild infeasible).
+"""
+    p = out / "README.md"
+    p.write_text(txt)
+    return p
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point: run the phase 1 stages into outputs/M1.6."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -609,6 +658,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--first-drop-year", type=int, default=2005, help="2005 = plan D2 option (b), 2004 = (a)"
     )
+    ap.add_argument("--q", type=float, default=0.10, help="FDR level (owner decision)")
+    ap.add_argument("--skip-network-validation", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     root = a.root.resolve()
@@ -627,6 +678,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     pp = {
         **fp,
+        "mask": _hash(res["forest_mask"]),
         "n_boot": N_BOOT,
         "seed": SEED,
         "rebuild_after": REBUILD_AFTER,
@@ -637,7 +689,29 @@ def main(argv: list[str] | None = None) -> int:
     res["threshold"] = run_stage(
         out, "threshold", tp, lambda: threshold_stage(root, out, m15, a.first_drop_year), a.force
     )
-    (out / "run_summary_phase1.json").write_text(json.dumps(res, indent=1, default=float))
+    from highland import disturbance_final as fin
+    from highland import disturbance_validate as val
+
+    up = {"mask": _hash(res["forest_mask"]), "m15": base["m15_items"]}
+    fpar = {**up, "q": a.q, "first_drop_year": a.first_drop_year, "q_alt": Q_ALT, "k_grid": K_GRID}
+    res["final"] = run_stage(
+        out, "final", fpar,
+        lambda: fin.final_stage(root, out, m15, a.q, a.first_drop_year, Q_ALT), a.force,
+    )  # fmt: skip
+    vpar = {**fpar, "final": _hash(res["final"])}
+    res["sample"] = run_stage(out, "sample", vpar, lambda: val.sample_stage(out, m15, a.q), a.force)
+    if not a.skip_network_validation:
+        res["fnf"] = run_stage(out, "fnf", vpar, lambda: val.fnf_stage(out, m15), a.force)
+        res["s2"] = run_stage(out, "s2", vpar, lambda: val.s2_stage(out, m15), a.force)
+    res["timings"] = {
+        n: json.loads((out / "meta" / f"{n}.json").read_text())["timing"]
+        for n in ("inputs", "forest_mask", "pairs", "threshold", "final", "sample", "fnf", "s2")
+        if (out / "meta" / f"{n}.json").exists()
+    }
+    res["peak_rss_mb"] = _rss_mb()
+    res["disk_mb"] = sum(f.stat().st_size for f in out.rglob("*") if f.is_file()) / 1e6
+    (out / "run_summary.json").write_text(json.dumps(res, indent=1, default=float))
+    write_readme(out, res)
     log.info("peak RSS %.0f MB", _rss_mb())
     return 0
 
