@@ -42,7 +42,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
 - [x] **M1.5 Landsat annual composites** — `notebooks/05_landsat_annual.ipynb`
   - C2 scaling, QA_PIXEL mask, sensor harmonisation (ADR), annual median NBR and NDMI from the first year the M1.1 ADR supports → now, at 30 m.
   - Plot: count of clear observations per pixel per year (to show where the record is too thin).
-- [ ] **M1.6 Disturbance detection v1**
+- [ ] **M1.6 Disturbance detection v1** — `notebooks/06_disturbance.ipynb`
   - Per pixel: largest year-on-year NBR drop, its year, and recovery slope over the following 5 years; masked with the start-of-period forest mask from the M1.4 ADR.
   - Threshold chosen from the data distribution and recorded in an ADR.
   - Outputs: `disturbance_year.tif`, `disturbance_magnitude.tif`.
