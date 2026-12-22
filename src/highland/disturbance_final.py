@@ -293,6 +293,75 @@ def quiet() -> None:
     warnings.simplefilter("ignore", RuntimeWarning)
 
 
+EPOCH = np.datetime64("2000-01-01")
+
+
+def first_low_scene(
+    m15: Path, years: list[int], drop_year: NDArray, thr: F32
+) -> dict[str, NDArray]:
+    """Return the first scene falling below `thr` (NBR) in the window [start of y-1, end of y].
+
+    `drop_year` (y, per cell, 0 = none) and `thr` (NBR, pre-drop level minus k x sigma_pair).
+    The window is the two season-years y-1 and y of the per-scene archive (Dec to Nov). Keys:
+    `days` (float32, days since 2000-01-01 of the first valid scene below thr, NaN none),
+    `season_year` (float32, y-1 or y of that scene), `n_low` (int16, scenes below thr).
+    """
+    from highland.composites import unpack_landsat_archive
+
+    shape = drop_year.shape
+    days = np.full(shape, np.nan, np.float32)
+    sy_out = np.full(shape, np.nan, np.float32)
+    n_low = np.zeros(shape, np.int16)
+    for y in sorted(int(v) for v in np.unique(drop_year) if v > 0):
+        cells = drop_year == y
+        arcs = [
+            unpack_landsat_archive(m15 / "scenes" / f"ls_{yy}.npz", ["none"]) for yy in (y - 1, y)
+        ]
+        d = np.concatenate([np.asarray(a["date_local"], dtype="datetime64[D]") for a in arcs])
+        sy = np.concatenate(
+            [np.full(len(a["date_local"]), yy) for a, yy in zip(arcs, (y - 1, y), strict=True)]
+        )
+        val = np.concatenate([a["indices"]["none"]["nbr"][:, cells] for a in arcs])
+        ok = np.concatenate([a["valid"][:, cells] for a in arcs])
+        low = ok & (val < thr[cells][None])
+        first = np.argmax(low, axis=0)
+        anyl = low.any(axis=0)
+        days[cells] = np.where(anyl, (d[first] - EPOCH).astype(np.float32), np.nan)
+        sy_out[cells] = np.where(anyl, sy[first], np.nan)
+        n_low[cells] = low.sum(axis=0)
+    return {"days": days, "season_year": sy_out, "n_low": n_low}
+
+
+def severity_summary(drop_corr: NDArray, pre: NDArray, post: NDArray) -> dict[str, float]:
+    """Return the severity of detected drops (NBR units): drop_corr and post-drop NBR levels."""
+    return {
+        "drop_corr_min": float(np.nanmin(drop_corr)),
+        "drop_corr_median": float(np.nanmedian(drop_corr)),
+        "pre_nbr_median": float(np.nanmedian(pre)),
+        "post_nbr_min": float(np.nanmin(post)),
+        "post_nbr_median": float(np.nanmedian(post)),
+        "post_nbr_p10_p90": [float(v) for v in np.nanpercentile(post, [10, 90])],
+        "share_post_nbr_below_0": float(np.mean(post[np.isfinite(post)] < 0)),
+        "share_post_nbr_below_0.1": float(np.mean(post[np.isfinite(post)] < 0.1)),
+    }
+
+
+def fdr_uncertainty(table: pd.DataFrame, k: float, step: float = 0.25) -> dict[str, float]:
+    """Return the Poisson error of the FDR at k and its values at k -/+ one grid step."""
+    r = table[np.isclose(table.k, k)].iloc[0]
+    out = {
+        "n_drop": int(r.n_drop),
+        "n_rise": int(r.n_rise),
+        "fdr": float(r.fdr),
+        "fdr_poisson_se": float(np.sqrt(r.n_rise) / r.n_drop),
+    }
+    for lab, kk in (("k_minus_step", k - step), ("k_plus_step", k + step)):
+        m = table[np.isclose(table.k, kk)]
+        out[f"fdr_{lab}"] = float(m.fdr.iloc[0]) if len(m) else float("nan")
+        out[f"n_drop_{lab}"] = int(m.n_drop.iloc[0]) if len(m) else 0
+    return out
+
+
 # ---- orchestration -------------------------------------------------------------------------------
 
 
@@ -348,6 +417,7 @@ def final_stage(
     n_obs = cnt["n_obs"]
     fs, nm, _ = dr.read_bands(out / "forest_start.tif")
     primary, union = fs[nm["forest_start"]] > 0, fs[nm["forest_union"]] > 0
+    inter, wc_u = fs[nm["forest_intersection"]] > 0, fs[nm["wc_union"]] > 0
     gf = [np.nan_to_num(fs[nm[f"grass_frac_{y}"]]) for y in (2020, 2021)]
     grass_both = (gf[0] >= 0.5) & (gf[1] >= 0.5) & inside  # majority in both WorldCover versions
     grass_pure = (gf[0] >= 0.999) & (gf[1] >= 0.999) & inside
@@ -388,6 +458,13 @@ def final_stage(
     }
     packed = ch.pack_flags(**flags)
 
+    # first low scene: threshold = pre-drop annual NBR - k x sigma_pair
+    thr = (
+        ev["pre_nbr"]
+        - k * take(np.broadcast_to(det["sig"][:, None, None], det["z_all"].shape), idx_f)
+    ).astype(np.float32)
+    fl = first_low_scene(m15, years, np.where(det_mask, ev["drop_year"], 0).astype(np.int64), thr)
+
     # ---- rasters --------------------------------------------------------------------------------
     desc_mag = ["drop_corr", "drop_raw", "z"]
     write_cog(
@@ -418,6 +495,8 @@ def final_stage(
         "n_eligible_pairs": ev["n_eligible_pairs"], "d_cos_i": ev["d_cos_i"],
         "shadow_share_pre": ev["shadow_pre"], "shadow_share_post": ev["shadow_post"],
         "cos_i_mean_post": ev["cos_i_post"],
+        "first_low_days_since_2000": fl["days"], "first_low_season_year": fl["season_year"],
+        "n_low_scenes": fl["n_low"],
     }  # fmt: skip
     names = list(lay)
     write_cog(np.stack([np.asarray(lay[n], np.float32) for n in names]),
@@ -486,6 +565,12 @@ def final_stage(
     )
     add("union_mask_q0.10", d4["k"], yr4)
     d4["table"].to_csv(out / "threshold_curve_union.csv", index=False)
+    d5 = detect(nbr, n_obs, years, inter, inside, first_drop_year, q=q)
+    yr5 = np.where(
+        (d5["idx_k"] >= 0) & inter, np.asarray(years[1:])[np.clip(d5["idx_k"], 0, None)], 0
+    )
+    add("intersection_mask_q0.10", d5["k"], yr5)
+    d5["table"].to_csv(out / "threshold_curve_intersection.csv", index=False)
     add("primary_excl_shadow_flag", k, np.where(flags["shadow_flag_either_year"], 0, dy))
     add("primary_season_confirmed_only", k, np.where(season_unconf, 0, dy))
     add("primary_excl_thin_neighbour", k, np.where(flags["thin_neighbour"], 0, dy))
@@ -536,6 +621,73 @@ def final_stage(
         ],
     }
     differ = det_mask & (det["idx"] != det["idx_k"])
+    srch = ~boundary & (np.asarray(years[1:]) >= first_drop_year)
+    # regions of the start-of-period mask against the qualifying drop (primary k)
+    qual = det["idx_k"] >= 0
+    regions = {}
+    for name, m in (
+        ("early_and_wc", primary & wc_u),
+        ("early_not_wc", primary & ~wc_u),
+        ("wc_not_early", wc_u & ~primary & inside),
+        ("neither", ~wc_u & ~primary & inside),
+    ):
+        regions[name] = {
+            "n_cells": int(m.sum()),
+            "n_qualifying": int((m & qual).sum()),
+            "share_qualifying": float((m & qual).sum() / max(m.sum(), 1)),
+        }
+    # dating: first low scene against the drop season-year
+    fl_det = det_mask & np.isfinite(fl["days"])
+    prev_y = fl_det & (fl["season_year"] == ev["drop_year"] - 1)
+    lag_rows = []
+    for y in years[1:]:
+        m = det_mask & (dy == y)
+        if not m.any():
+            continue
+        dd = fl["days"][m & np.isfinite(fl["days"])]
+        lag_rows.append(
+            {
+                "drop_year": y,
+                "n": int(m.sum()),
+                "n_first_low_found": int(dd.size),
+                "n_first_low_in_prev_season_year": int((m & prev_y).sum()),
+                "first_low_min": str(EPOCH + np.timedelta64(int(dd.min()), "D")) if dd.size else "",
+                "first_low_median": str(EPOCH + np.timedelta64(int(np.median(dd)), "D"))
+                if dd.size
+                else "",
+                "first_low_max": str(EPOCH + np.timedelta64(int(dd.max()), "D")) if dd.size else "",
+                "median_n_low_scenes": float(np.median(fl["n_low"][m])),
+            }
+        )
+    lag = pd.DataFrame(lag_rows)
+    lag.to_csv(out / "first_low_by_year.csv", index=False)
+    sev = severity_summary(
+        ev["drop_corr"][det_mask], ev["pre_nbr"][det_mask], ev["post_nbr"][det_mask]
+    )
+    # late events (drop years 2019-2021): per-scene description
+    late = []
+    t_idx = {y: i for i, y in enumerate(years)}
+    for y in (2019, 2020, 2021):
+        m = det_mask & (dy == y)
+        if not m.any():
+            continue
+        row = {"drop_year": y, "n": int(m.sum()), "n_grass_both_wc": int((m & grass_both).sum())}
+        for off in (-1, 0, 1, 2, 3):
+            row[f"median_annual_nbr_y{off:+d}"] = float(np.nanmedian(nbr[t_idx[y] + off][m]))
+        row["n_low_scenes_median"] = float(np.median(fl["n_low"][m]))
+        row["share_ge2_low_scenes"] = float((fl["n_low"][m] >= 2).mean())
+        for off in (1, 2):
+            if t_idx[y] + off < len(years):
+                row[f"share_back_above_thr_y{off:+d}"] = float(
+                    (nbr[t_idx[y] + off][m] >= thr[m]).mean()
+                )
+        dd = fl["days"][m & np.isfinite(fl["days"])]
+        row["first_low_min"] = str(EPOCH + np.timedelta64(int(dd.min()), "D")) if dd.size else ""
+        row["first_low_max"] = str(EPOCH + np.timedelta64(int(dd.max()), "D")) if dd.size else ""
+        row["first_low_in_prev_season_year"] = int((m & prev_y).sum())
+        late.append(row)
+    pd.DataFrame(late).to_csv(out / "late_events_2019_2021.csv", index=False)
+    no_mirror = det_mask & ~(take(det["elig"].astype(np.float32), idx_f, 1, 0.0) > 0)
     return {
         "q": q,
         "k": k,
@@ -547,8 +699,23 @@ def final_stage(
         "area_ha": float(det_mask.sum() * HA_PER_CELL),
         "event_pair_differs_from_largest": int(differ.sum()),
         "outside_mask_with_qualifying_drop": int(((det["idx_k"] >= 0) & ~primary & inside).sum()),
-        "sigma_by_pair_min_max": [float(np.nanmin(det["sig"][~boundary])), float(np.nanmax(det["sig"][~boundary]))],  # noqa: E501
-        "nbr_equiv_k_sigma_min_max": [float(k * np.nanmin(det["sig"][~boundary])), float(k * np.nanmax(det["sig"][~boundary]))],  # noqa: E501
+        "sigma_by_pair_min_max": [float(np.nanmin(det["sig"][srch])), float(np.nanmax(det["sig"][srch]))],  # noqa: E501
+        "nbr_equiv_k_sigma_min_max": [float(k * np.nanmin(det["sig"][srch])), float(k * np.nanmax(det["sig"][srch]))],  # noqa: E501
+        "sigma_covers": "non-boundary pairs, drop years 2005-2026 minus 2012, 2013, 2014, 2022",
+        "n_searchable_nonboundary_pairs": int(srch.sum()),
+        "regions": regions,
+        "first_low": {
+            "n_found": int(fl_det.sum()),
+            "n_in_prev_season_year": int(prev_y.sum()),
+            "n_in_drop_season_year": int((fl_det & ~prev_y).sum()),
+            "by_year": json_records(lag),
+        },
+        "severity": sev,
+        "late_events": json_records(pd.DataFrame(late)),
+        "fdr_uncertainty": fdr_uncertainty(det["table"], k),
+        "n_detected_no_mirror_possible": int(no_mirror.sum()),
+        "nbr_max_aoi_all_years": float(np.nanmax(nbr[:, inside])),
+        "n_inter_cells": int(inter.sum()),
         "year_histogram": {int(r.year): int(r.n_cells) for r in hist.itertuples() if r.n_cells},
         "flags": json_records(fl_tab),
         "confirmation": conf,

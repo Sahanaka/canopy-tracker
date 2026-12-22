@@ -154,6 +154,7 @@ FOREST_BANDS = (
     "early_forest",
     "forest_start",
     "forest_union",
+    "forest_intersection",
 )
 
 
@@ -206,7 +207,7 @@ def grass_kept(masks: dict[str, NDArray], m14: Path, gb: Any, aoi: Any) -> dict[
 
 
 def forest_stage(root: Path, out: Path, m15: Path, m14: Path) -> dict[str, Any]:
-    """Build forest_start.tif and the threshold tables; return the shares quoted in ADR 0023."""
+    """Build forest_start.tif (primary = early_forest) and thresholds; return the ADR 0023 shares."""
     from highland.aoi import load_aoi
     from highland.inventory import aoi_inside_mask
     from highland.io import write_cog
@@ -255,8 +256,9 @@ def forest_stage(root: Path, out: Path, m15: Path, m14: Path) -> dict[str, Any]:
         "wc_union": wc_union & inside,
         "baseline_ndvi": ndvi,
         "early_forest": early,
-        "forest_start": inter & inside,  # primary mask: intersection (owner decision, ADR 0023)
-        "forest_union": union & inside,  # ADR 0018 union, kept as a sensitivity
+        "forest_start": early & inside,  # primary mask: early_forest alone (owner, 2026-12-22)
+        "forest_union": union & inside,  # ADR 0018 union, sensitivity
+        "forest_intersection": inter & inside,  # sensitivity
     }
     write_cog(
         np.stack([np.asarray(layers[b], dtype=np.float32) for b in FOREST_BANDS]),
@@ -560,10 +562,11 @@ def threshold_stage(root: Path, out: Path, m15: Path, first_drop_year: int) -> d
         k = ch.choose_k(tab, q)
         d = at_k(k) if np.isfinite(k) else {}
         d["k"] = k
+        srch = ~boundary & (np.asarray(YEARS[1:]) >= first_drop_year)
         d["nbr_equiv_per_pair_min_max"] = (
             [
-                float(k * np.nanmin(sig[~boundary])),
-                float(k * np.nanmax(sig[~boundary])),
+                float(k * np.nanmin(sig[srch])),
+                float(k * np.nanmax(sig[srch])),
             ]
             if np.isfinite(k)
             else None
@@ -635,8 +638,8 @@ No accuracy is claimed; this is a detector with an estimated false-discovery rat
   Event flags are set only for detected cells; `shadow_flag_either_year` for cells with an event pair;
   `grass_both_wc` for every AOI cell (WorldCover grass fraction >= 0.5 in both 2020 and 2021).
 - `forest_start.tif` one band per mask component: wc_frac_2020/2021, grass_frac_2020/2021, wc_union,
-  baseline_ndvi, early_forest (baseline NDVI >= {fm["gmm_threshold"]:.4f}), forest_start (primary = wc_union AND
-  early_forest), forest_union (wc_union OR early_forest, sensitivity).
+  baseline_ndvi, early_forest (baseline NDVI >= {fm["gmm_threshold"]:.4f}), forest_start (primary = early_forest
+  alone, owner decision 2026-12-22), forest_union (wc_union OR early_forest) and forest_intersection (both), the last two sensitivities.
 - `terrain_landsat.tif` elevation (m, Copernicus DSM) and slope (degrees, Horn) on this grid, for M1.7.
 - Tables: year_pair_stats, era_step_test, threshold_curve (primary) and threshold_curve_union,
   forest_mask_thresholds, sensitivity, year_histogram, flag_shares, terrain_by_cos_i, terrain_regression,

@@ -155,3 +155,63 @@ def test_pipeline_stage_resumes_on_tiny_inputs(tmp_path):
     assert r1 == r2 and len(calls) == 1 and r1["n"] >= 3
     dr.run_stage(tmp_path, "tiny", {**params, "k": 9.0}, stage, force=False)
     assert len(calls) == 2
+
+
+def _write_archive(path, dates, nbr, valid=None):
+    t, ny, nx = nbr.shape
+    v = np.ones(nbr.shape, bool) if valid is None else valid
+    np.savez(
+        path,
+        packed=np.packbits(v, axis=-1),
+        shape=np.array(nbr.shape),
+        acq_ids=np.array([f"a{i}" for i in range(t)]),
+        platform=np.array(["landsat-8"] * t),
+        season=np.array(["SWM"] * t),
+        date_local=np.array(dates),
+        year_day=np.zeros(t, int),
+        slc_off=np.zeros(t, bool),
+        sun_azimuth_deg=np.zeros(t),
+        sun_elevation_deg=np.zeros(t),
+        idx_none_nbr=nbr.astype(np.float32),
+    )
+
+
+def test_first_low_scene_dates_and_season_year(tmp_path):
+    sc = tmp_path / "scenes"
+    sc.mkdir()
+    hi, lo = 0.6, 0.0
+    # year 2009 (window start) and 2010 (drop year); cell (0,0) drops in 2009, cell (0,1) in 2010
+    a09 = np.full((3, 1, 2), hi, np.float32)
+    a09[2, 0, 0] = lo
+    a10 = np.full((2, 1, 2), hi, np.float32)
+    a10[:, 0, 0] = lo
+    a10[1, 0, 1] = lo
+    _write_archive(sc / "ls_2009.npz", ["2009-01-10", "2009-06-10", "2009-11-10"], a09)
+    _write_archive(sc / "ls_2010.npz", ["2010-03-10", "2010-09-10"], a10)
+    # make the module look in tmp_path / scenes: m15 / "scenes"
+    drop_year = np.array([[2010, 2010]])
+    thr = np.full((1, 2), 0.3, np.float32)
+    r = fin.first_low_scene(tmp_path, YEARS, drop_year, thr)
+    d0 = (np.datetime64("2009-11-10") - fin.EPOCH).astype(int)
+    d1 = (np.datetime64("2010-09-10") - fin.EPOCH).astype(int)
+    assert r["days"][0, 0] == d0 and r["season_year"][0, 0] == 2009  # event before the drop year
+    assert r["days"][0, 1] == d1 and r["season_year"][0, 1] == 2010
+    assert r["n_low"][0, 0] == 3 and r["n_low"][0, 1] == 1
+    none = fin.first_low_scene(tmp_path, YEARS, np.array([[0, 0]]), thr)
+    assert np.isnan(none["days"]).all()
+
+
+def test_severity_and_fdr_uncertainty():
+    post = np.array([-0.05, 0.05, 0.2, 0.3], np.float32)
+    sev = fin.severity_summary(np.array([0.4, 0.5, 0.6, 0.7]), np.full(4, 0.65), post)
+    assert sev["share_post_nbr_below_0"] == 0.25 and sev["share_post_nbr_below_0.1"] == 0.5
+    assert sev["drop_corr_min"] == pytest.approx(0.4)
+    import pandas as pd
+
+    tab = pd.DataFrame({"k": [1.0, 1.25, 1.5], "n_drop": [100, 80, 50], "n_rise": [40, 16, 4]})
+    tab["fdr"] = tab.n_rise / tab.n_drop
+    u = fin.fdr_uncertainty(tab, 1.25)
+    assert u["fdr"] == pytest.approx(0.2) and u["fdr_poisson_se"] == pytest.approx(0.05)
+    assert u["fdr_k_minus_step"] == pytest.approx(0.4) and u["fdr_k_plus_step"] == pytest.approx(
+        0.08
+    )

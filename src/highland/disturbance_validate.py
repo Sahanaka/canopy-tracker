@@ -251,6 +251,29 @@ def s2_stage(out: Path, m15: Path) -> dict[str, Any]:
         "share_mask_n_obs_ge3_fim2017": float((nobs[2017][mask] >= 3).mean()),
         "share_mask_finite_nbr": {str(y): float(np.isfinite(nb[y][mask]).mean()) for y in nb},
     }
+    from scipy.ndimage import label
+
+    # effective N: 8-connected clusters of case cells (valid S2 change), not 30 m cells
+    use = case & np.isfinite(loss)
+    lab, n_cl = label(use, structure=np.ones((3, 3)))
+    sizes = np.bincount(lab.ravel())[1:]
+    cl_loss = np.array([np.median(loss[lab == i]) for i in range(1, n_cl + 1)])
+    cl_year = np.array(
+        [np.bincount(year[lab == i].astype(int)).argmax() for i in range(1, n_cl + 1)]
+    )
+    res["clusters"] = {
+        "n_clusters": int(n_cl),
+        "largest_cluster_cells": int(sizes.max()) if n_cl else 0,
+        "cluster_sizes_sorted_top5": sorted(sizes.tolist(), reverse=True)[:5],
+        "share_clusters_loss_positive": float((cl_loss > 0).mean()) if n_cl else float("nan"),
+        "per_year": {
+            int(y): {
+                "n_clusters": int((cl_year == y).sum()),
+                "share_loss_positive": float((cl_loss[cl_year == y] > 0).mean()),
+            }
+            for y in np.unique(cl_year)
+        },
+    }
     rows = []
     for y in range(S2_DROP_RANGE[0], S2_DROP_RANGE[1] + 1):
         d = summ(year == y)
