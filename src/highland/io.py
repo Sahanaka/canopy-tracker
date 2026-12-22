@@ -507,6 +507,25 @@ def write_cog(
     return dst
 
 
+def write_geojson(gdf: gpd.GeoDataFrame, path: str | Path, precision: int = 6) -> Path:
+    """Write an RFC 7946 GeoJSON in EPSG:4326 with `precision` decimals (degrees; 6 is ~0.1 m)."""
+    if gdf.crs is None:
+        raise ValueError("GeoDataFrame has no CRS; cannot reproject to EPSG:4326")
+    dst = Path(path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.stem + ".tmp.geojson")
+    tmp.unlink(missing_ok=True)
+    pyogrio.write_dataframe(
+        gdf.to_crs(AOI_CRS),
+        tmp,
+        driver="GeoJSON",
+        layer=dst.stem,
+        layer_options={"RFC7946": "YES", "COORDINATE_PRECISION": str(precision)},
+    )
+    tmp.replace(dst)
+    return dst
+
+
 def main(argv: list[str] | None = None) -> int:
     """Validate field GeoJSON files from the command line; return exit code 0 (OK) or 1."""
     ap = argparse.ArgumentParser(prog="python -m highland.io", description=__doc__)
