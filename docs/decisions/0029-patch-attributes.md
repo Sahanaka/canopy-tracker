@@ -1,6 +1,6 @@
 # 0029 — Patch attributes and tags
 
-- **Status:** proposed
+- **Status:** accepted by the owner on 2026-12-22
 - **Date:** 2026-12-22
 - **Task:** M1.7
 
