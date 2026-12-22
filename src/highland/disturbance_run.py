@@ -623,6 +623,7 @@ scaled by sigma = 1.4826 MAD (z). Only pairs with n_obs >= 3 in both years and d
 is the smallest multiple of the noise scale with a mirror-test FDR <= q = {f["q"]} (owner decision).
 Detections: {f["n_detected"]} cells ({f["area_ha"]:.1f} ha, {100 * f["share_of_mask_cells"]:.2f} % of mask cells).
 No accuracy is claimed; this is a detector with an estimated false-discovery rate, not validated in the field.
+It finds stand-replacing or burn-type events only (NBR drop of {f["nbr_equiv_k_sigma_min_max"][0]:.2f} to {f["nbr_equiv_k_sigma_min_max"][1]:.2f}); thinning is below detection at q = {f["q"]}.
 
 ## Files
 - `disturbance_year.tif` uint16, season-year of the qualifying largest drop; 0 = none/outside mask/outside AOI.
@@ -653,9 +654,17 @@ The year is a season-year (December to November) with a **+-1 season-year uncert
 a median over the clear scenes of the season-year, so an event after the middle of that year's valid scenes
 leaves its median unchanged and is dated to the following season-year. Read a detection labelled y as "between
 about mid season-year y-1 and the end of y". `first_low_days_since_2000` / `first_low_season_year` give the
-first valid scene in [start of y-1, end of y] with NBR below pre-drop NBR minus k x sigma_pair (an upper bound
-on the event date; same k as the detection). `season_unconfirmed` misfires for mid-year events and is not
-evidence that a detection is false.
+first valid scene in [start of y-1, end of y] with NBR below pre-drop NBR minus k x sigma_pair (same k as the
+detection). It bounds the date the cell reached about the post-drop level, **not the onset** (in the 2011
+clusters roughly 4 to 6 months later). The label is never earlier than the event, so +-1 means the event was in
+y-1 or y. The 31.7 % of detections that are first low in y-1 is a lower bound on the share of events that began
+in y-1 (under a halfway rule it is 61.8 %, a sensitivity only). `season_unconfirmed` misfires for mid-year
+events and is not evidence that a detection is false.
+
+## What the detector finds (severity limit)
+At q = 0.10 it finds stand-replacing or burn-type events only: the NBR drop must exceed {f["nbr_equiv_k_sigma_min_max"][0]:.2f} to {f["nbr_equiv_k_sigma_min_max"][1]:.2f} NBR
+(k x sigma_pair over the searchable non-boundary pairs). Thinning and partial canopy opening are below detection;
+the unthresholded layers and q = 0.20 (k = 8.75) show smaller drops at a higher estimated false discovery rate.
 
 3D is not used. Openings in 2000-2004 and before are not searched (baseline scenes, 2003 rebuild infeasible).
 """
