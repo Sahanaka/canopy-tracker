@@ -1,6 +1,6 @@
 # 0033 — Viewer publishing, third-party files and browser test
 
-- **Status:** proposed. **Publishing is deferred** by the owner (2026-12-22): roadmap item M1.8b. The viewer is not
+- **Status:** accepted by the owner on 2026-12-22. **Publishing is deferred** by the owner (2026-12-22): roadmap item M1.8b. The viewer is not
   deployed.
 - **Date:** 2026-12-22
 - **Task:** M1.8

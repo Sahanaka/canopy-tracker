@@ -1,6 +1,6 @@
 # 0032 — Viewer patches, year filter, below-floor layer and exaggeration
 
-- **Status:** proposed (plan D4-D7 approved by the owner on 2026-12-22)
+- **Status:** accepted by the owner on 2026-12-22 (plan D4-D7 approved the same day)
 - **Date:** 2026-12-22
 - **Task:** M1.8
 

@@ -1,6 +1,6 @@
 # 0030 — Viewer terrain from Copernicus GLO-30
 
-- **Status:** proposed
+- **Status:** accepted by the owner on 2026-12-22
 - **Date:** 2026-12-22
 - **Task:** M1.8
 

@@ -49,7 +49,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
 - [x] **M1.7 Patches** — `notebooks/07_patches.ipynb`
   - Vectorise disturbed pixels to patches; drop below a minimum area (ADR); attributes: year, magnitude, area, mean slope, terrain-shadow share.
   - `outputs/M1.7/patches.geojson` plus a map figure.
-- [ ] **M1.8 3D web viewer v1** — `viewer/`
+- [x] **M1.8 3D web viewer v1** — `viewer/`
   - Static MapLibre GL JS page (pinned version); no API keys, no server.
   - Terrain: start with the open Terrarium elevation tiles on AWS; ADR on whether to switch to tiles generated from Copernicus GLO-30 so the view matches the analysis DEM.
   - Layers, each toggleable with a legend: Sentinel-2 true-colour drape (raster PMTiles), disturbance patches coloured by year (from M1.7, as PMTiles or GeoJSON), hillshade; time slider filtering patches by disturbance year.
