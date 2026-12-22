@@ -1,5 +1,6 @@
 from datetime import date
 
+import numpy as np
 import pytest
 
 from highland import viewer_run as R
@@ -30,3 +31,19 @@ def test_choose_window_takes_the_lowest_thin_share_after_low_by():
     assert R.choose_window(rows, date(2026, 6, 15))["season"] == "SIM"
     with pytest.raises(RuntimeError):
         R.choose_window(rows[:1], date(2026, 6, 15))
+
+
+def test_low_by_mix_and_weighted_date():
+    dates = [date(2026, 5, 1), date(2026, 6, 15), date(2026, 8, 1)]
+    valid = np.zeros((3, 2, 2), bool)
+    valid[0, 0] = True  # 2 pixels on the first date
+    valid[2] = True  # 4 pixels on the last
+    patch = np.array([[True, True], [False, False]])
+    inside = np.ones((2, 2), bool)
+    got = R.low_by_mix(valid, dates, patch, inside, date(2026, 6, 15))
+    assert got == {
+        "median_obs_on_or_before": 1.0,
+        "median_obs_after": 1.0,
+        "aoi_weight_share_on_or_before": pytest.approx(2 / 6),
+    }
+    assert R.clear_weighted_median_date(valid, dates, inside) == date(2026, 8, 1)

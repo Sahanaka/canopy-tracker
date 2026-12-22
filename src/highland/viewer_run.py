@@ -3,30 +3,43 @@
 
 `python -m highland.viewer_run [--force]` writes the buffered GLO-30 DEM (ADR 0030) and composites
 the candidate Sentinel-2 drape windows, then picks one by the amended D2 rule (ADR 0031).
+It also measures the mix of dates around each 2026 `low_by` and AWS Terrarium minus GLO-30
+(cached tiles; skipped when offline and not cached).
 `highland.viewer.build()` reads these files and never touches the network.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
+import multiprocessing
+import resource
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from highland import composites as C
 from highland import stac
 from highland import terrain as T
-from highland.inventory import _window_span, aoi_hash
+from highland.inventory import _window_span, aoi_hash, aoi_inside_mask
 from highland.patches_run import export_environment, stage
 
 log = logging.getLogger(__name__)
 
-SCHEMA = 1
+SCHEMA = 2
+TERRARIUM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+TERRARIUM_ZOOM = 13
 AS_OF = date(2026, 12, 22)  # windows ending before this date are "complete" (ADR 0031)
 DEM_BUFFER_M = 1200.0  # ADR 0015 buffer
 GRID_SEARCH = ("2023-06-01", "2023-06-12")  # one short search that fixes the M1.2 10 m grid
@@ -68,6 +81,54 @@ def last_kept_low_by(root: Path) -> date:
     return date.fromisoformat(max(t.loc[t.kept, "low_by"]))
 
 
+def low_by_mix(
+    valid: NDArray[np.bool_],
+    dates: Sequence[date],
+    patch: NDArray[np.bool_],
+    inside: NDArray[np.bool_],
+    low_by: date,
+) -> dict[str, float]:
+    """Count clear observations on or before `low_by` against after it.
+
+    `valid` is (time, y, x); `patch` and `inside` (AOI) are (y, x). Returns the patch medians
+    (counts per pixel) and the AOI share (0-1) of all clear observations dated <= `low_by`.
+    """
+    early = np.array([d <= low_by for d in dates])
+    before = valid[early].sum(axis=0)
+    after = valid[~early].sum(axis=0)
+    total = before[inside].sum() + after[inside].sum()
+    return {
+        "median_obs_on_or_before": float(np.median(before[patch])),
+        "median_obs_after": float(np.median(after[patch])),
+        "aoi_weight_share_on_or_before": float(before[inside].sum() / total),
+    }
+
+
+def clear_weighted_median_date(
+    valid: NDArray[np.bool_], dates: Sequence[date], inside: NDArray[np.bool_]
+) -> date:
+    """Return the date by which half of the AOI's clear observations (time, y, x) had been made."""
+    order = np.argsort([d.toordinal() for d in dates])
+    weight = np.array([valid[i][inside].sum() for i in order], dtype=np.float64)
+    k = int(np.searchsorted(np.cumsum(weight), weight.sum() / 2))
+    return dates[int(order[k])]
+
+
+def _composite_one(items: list, aoi: Any, season: str, sy: int, out: Path, fine: Any) -> dict:
+    """Composite one window in this (fresh) process; return its seconds and peak RSS (MB)."""
+    t0 = time.time()
+    C.composite_window(items, aoi, season, sy, out, geobox=fine, force=True)
+    return {
+        "seconds": round(time.time() - t0, 1),
+        "maxrss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0),
+    }
+
+
+def _masks(out: Path, season: str, sy: int) -> tuple[NDArray[np.bool_], list[date]]:
+    valid, ids = C.unpack_clear_masks(C._paths(out / "s2", season, sy)["masks"])
+    return valid, [date.fromisoformat(i.rsplit("_", 1)[1]) for i in ids]
+
+
 def dem_stage(out: Path, aoi: Any) -> dict[str, Any]:
     """Write the GLO-30 DEM (m above EGM2008, float32) on the ADR 0015 buffered 30 m grid."""
     from highland.io import write_cog
@@ -103,7 +164,12 @@ def drape_stage(out: Path, aoi: Any, last_low_by: date) -> dict[str, Any]:
         if med is None or med <= last_low_by:
             log.info("%s %d: median scene date %s, not after %s", season, sy, med, last_low_by)
             continue
-        C.composite_window(items, aoi, season, sy, out / "s2", geobox=fine)
+        # a fresh process per window, so that its peak memory is its own
+        ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
+            cost = pool.submit(_composite_one, items, aoi, season, sy, out / "s2", fine).result()
+        valid, obs_dates = _masks(out, season, sy)
+        inside = aoi_inside_mask(aoi, fine)
         meta = json.loads(C._paths(out / "s2", season, sy)["meta"].read_text())
         s = meta["summary"]
         row = {
@@ -118,6 +184,8 @@ def drape_stage(out: Path, aoi: Any, last_low_by: date) -> dict[str, Any]:
             "share_le2_obs": s["share_le2_obs"],
             "share_zero_obs": s["share_zero_obs"],
             "items_hash": C.items_hash([i for g in groups.values() for i in g]),
+            "clear_weighted_median_date": str(clear_weighted_median_date(valid, obs_dates, inside)),
+            **cost,
         }
         log.info(
             "candidate %s %d: %d acquisitions, share <= 2 obs %.4f, share 0 obs %.5f",
@@ -138,6 +206,100 @@ def drape_stage(out: Path, aoi: Any, last_low_by: date) -> dict[str, Any]:
     }
 
 
+def mix_stage(out: Path, root: Path, aoi: Any, drape: dict[str, Any]) -> dict[str, Any]:
+    """Write lowby_mix.csv: clear observations around `low_by` for patches it falls inside."""
+    import geopandas as gpd
+    from rasterio.features import rasterize
+
+    season, sy = drape["chosen"]["season"], drape["chosen"]["season_year"]
+    start = date.fromisoformat(drape["chosen"]["start"])
+    valid, dates = _masks(out, season, sy)
+    fine = stac.s2_10m_geobox(aoi, *GRID_SEARCH)
+    inside = aoi_inside_mask(aoi, fine)
+    patches = gpd.read_file(root / "outputs" / "M1.7" / "patches.geojson").to_crs(fine.crs)
+    rows = []
+    for r in patches.itertuples():
+        low = date.fromisoformat(str(r.low_by)[:10])
+        if low < start:
+            continue
+        cells = rasterize(
+            [(r.geometry, 1)], out_shape=fine.shape, transform=fine.affine, dtype="uint8"
+        ).astype(bool)
+        rows.append(
+            {
+                "patch_id": r.patch_id,
+                "low_by": str(low),
+                "window": f"{season} {sy}",
+                "n_pixels_10m": int(cells.sum()),
+                **low_by_mix(valid, dates, cells, inside, low),
+            }
+        )
+    pd.DataFrame(rows).to_csv(out / "lowby_mix.csv", index=False)
+    return {"rows": rows}
+
+
+def terrain_compare(out: Path, aoi: Any) -> dict[str, Any] | None:
+    """Write srtm_minus_glo30.csv (m, AOI, z13 pixels); None if tiles are unreachable."""
+    import geopandas as gpd
+    from affine import Affine
+    from PIL import Image
+    from rasterio.features import rasterize
+
+    from highland import tiles
+
+    cache = out / "terrarium_aws"
+    cache.mkdir(parents=True, exist_ok=True)
+    bounds = tuple(float(v) for v in aoi.to_crs(4326).total_bounds)
+    keys = tiles.tile_range(bounds, TERRARIUM_ZOOM)
+    paths = {(x, y): cache / f"{TERRARIUM_ZOOM}_{x}_{y}.png" for x, y in keys}
+    for (x, y), path in paths.items():
+        if path.exists():
+            continue
+        try:
+            url = TERRARIUM_URL.format(z=TERRARIUM_ZOOM, x=x, y=y)
+            with urllib.request.urlopen(url, timeout=60) as r:
+                path.write_bytes(r.read())
+        except (urllib.error.URLError, TimeoutError) as exc:
+            log.warning("AWS Terrarium not reachable (%s); comparison skipped", exc)
+            return None
+    import rasterio
+
+    with rasterio.open(out / DEM_FILE) as src:
+        dem, tr, crs = src.read(1), src.transform, str(src.crs)
+    area = gpd.GeoSeries(aoi.geometry, crs=aoi.crs).to_crs(3857)
+    diffs = []
+    for (x, y), path in paths.items():
+        rgb = np.asarray(Image.open(path).convert("RGB"))
+        glo = tiles.render_tile(dem, tr, crs, TERRARIUM_ZOOM, x, y)
+        west, south, east, north = tiles.tile_bounds_3857(TERRARIUM_ZOOM, x, y)
+        grid = Affine((east - west) / 256, 0, west, 0, -(north - south) / 256, north)
+        mask = rasterize(
+            [(g, 1) for g in area], out_shape=(256, 256), transform=grid, dtype="uint8"
+        ).astype(bool)
+        d = (tiles.decode_terrarium(rgb) - glo)[mask]
+        diffs.append(d[np.isfinite(d)])
+    v = np.concatenate(diffs)
+    q = np.percentile(v, [1, 5, 50, 95, 99])
+    row = {
+        "quantity": "AWS Terrarium (SRTM) minus GLO-30, m",
+        "zoom": TERRARIUM_ZOOM,
+        "n_pixels": int(v.size),
+        "mean": float(v.mean()),
+        "sd": float(v.std()),
+        "p1": float(q[0]),
+        "p5": float(q[1]),
+        "median": float(q[2]),
+        "p95": float(q[3]),
+        "p99": float(q[4]),
+        "max_abs": float(np.abs(v).max()),
+    }
+    pd.DataFrame([row]).to_csv(out / "srtm_minus_glo30.csv", index=False)
+    row["tiles_sha256"] = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths.values()
+    }
+    return row
+
+
 README = """# outputs/M1.8: web viewer inputs
 
 Made by `python -m highland.viewer_run` (network: Planetary Computer). `highland.viewer.build()`
@@ -155,12 +317,27 @@ turns these files and `outputs/M1.6`, `outputs/M1.7` into `viewer/data/`.
 |---|---|---|---|---|
 {rows}
 
+The median scene date is over all acquisitions, including those with no clear pixel; the
+clear-weighted median of the chosen window is {weighted}. Cost per window (fresh process): {costs}.
+
+- `lowby_mix.csv`: clear observations on or before `low_by` against after, for patches first seen
+  inside the chosen window.
+- `srtm_minus_glo30.csv`: {srtm}
+- `terrain_tile_check.csv`, `drape_tile_check.csv`, `lake_alignment.png`: written by
+  `python -m highland.viewer_checks` after the build.
+
 Environment: `environment.explicit.txt` ({env}). rasterio {rio}, GDAL {gdal}, PROJ {proj},
 odc-stac {odc}, odc-geo {geo}.
 """
 
 
-def readme_stage(out: Path, dem: dict[str, Any], drape: dict[str, Any]) -> dict[str, Any]:
+def readme_stage(
+    out: Path,
+    dem: dict[str, Any],
+    drape: dict[str, Any],
+    mix: dict[str, Any],
+    srtm: dict[str, Any] | None,
+) -> dict[str, Any]:
     """Write README.md, run_summary.json and the environment export."""
     from importlib.metadata import version
 
@@ -191,6 +368,14 @@ def readme_stage(out: Path, dem: dict[str, Any], drape: dict[str, Any]) -> dict[
             as_of=drape["as_of"],
             low=drape["last_low_by"],
             rows=rows,
+            weighted=c["clear_weighted_median_date"],
+            costs=", ".join(
+                f"{r['season']} {r['season_year']} {r['seconds']:.0f} s at {r['maxrss_mb']} MB"
+                for r in drape["candidates"]
+            ),
+            srtm="AWS Terrarium minus GLO-30 over the AOI."
+            if srtm
+            else "not written (tiles unreachable and not cached).",
             env=env,
             rio=versions["rasterio"],
             gdal=versions["gdal"],
@@ -199,7 +384,14 @@ def readme_stage(out: Path, dem: dict[str, Any], drape: dict[str, Any]) -> dict[
             geo=versions["odc-geo"],
         )
     )
-    summary = {"schema": SCHEMA, "dem": dem, "drape": drape, "versions": versions}
+    summary = {
+        "schema": SCHEMA,
+        "dem": dem,
+        "drape": drape,
+        "low_by_mix": mix,
+        "srtm_minus_glo30": srtm,
+        "versions": versions,
+    }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     return summary
 
@@ -229,7 +421,16 @@ def run(root: Path, force: bool = False) -> dict[str, Any]:
         ("s2",),
         force,
     )
-    return readme_stage(out, dem, drape)
+    mix = stage(
+        out,
+        "mix",
+        {**base, "items": drape["chosen"]["items_hash"]},
+        lambda: mix_stage(out, root, aoi, drape),
+        ("lowby_mix.csv",),
+        force,
+    )
+    srtm = terrain_compare(out, aoi)
+    return readme_stage(out, dem, drape, mix, srtm)
 
 
 def main(argv: list[str] | None = None) -> int:
