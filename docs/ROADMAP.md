@@ -50,13 +50,16 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
   - Vectorise disturbed pixels to patches; drop below a minimum area (ADR); attributes: year, magnitude, area, mean slope, terrain-shadow share.
   - `outputs/M1.7/patches.geojson` plus a map figure.
 - [ ] **M1.8 3D web viewer v1** — `viewer/`
-  - Static MapLibre GL JS page (pinned version) published to GitHub Pages by a workflow; no API keys, no server.
+  - Static MapLibre GL JS page (pinned version); no API keys, no server.
   - Terrain: start with the open Terrarium elevation tiles on AWS; ADR on whether to switch to tiles generated from Copernicus GLO-30 so the view matches the analysis DEM.
   - Layers, each toggleable with a legend: Sentinel-2 true-colour drape (raster PMTiles), disturbance patches coloured by year (from M1.7, as PMTiles or GeoJSON), hillshade; time slider filtering patches by disturbance year.
   - Click a patch → popup with year, magnitude, area, mean slope, terrain-shadow share.
   - `highland.viewer.build()` regenerates `viewer/data/` from `outputs/`; documented in `viewer/README.md`. Total viewer size < 100 MB.
   - Footer note: 3D is for viewing; measurements come from the 2D outputs. Vertical exaggeration stated on screen.
   - Verified by a Playwright smoke test (page loads, layers toggle, no console errors) that runs locally, not in CI.
+- [ ] **M1.8b Publish viewer to GitHub Pages** — `.github/workflows/pages.yml` (deferred by the owner, 2026-12-22)
+  - A workflow with SHA-pinned actions that publishes the committed `viewer/` as ADR 0033 describes.
+  - Owner settings **[human]**: Pages source set to "GitHub Actions"; the `github-pages` environment allows `task/M0.0-kit-setup`.
 - [ ] **M1.9 Field-check sheet**
   - Notebook that picks ~20 reachable patches (near roads/paths if available from OpenStreetMap), exports them for QField, and later compares field points to the map (confusion table).
 - [ ] **M1.10 Field visits** **[human]** — at least 10 patches checked; ~30 pine and ~20 native reference points, plus turpentine, eucalyptus and *Alstonia* points wherever encountered (for M2).

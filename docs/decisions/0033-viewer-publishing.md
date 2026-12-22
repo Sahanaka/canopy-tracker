@@ -1,6 +1,7 @@
 # 0033 — Viewer publishing, third-party files and browser test
 
-- **Status:** proposed; the Pages workflow is **not yet written** (see below)
+- **Status:** proposed. **Publishing is deferred** by the owner (2026-12-22): roadmap item M1.8b. The viewer is not
+  deployed.
 - **Date:** 2026-12-22
 - **Task:** M1.8
 
@@ -13,13 +14,15 @@ merged into (ADR 0006).
 ## Decision
 
 - `viewer/data/` is committed (3.86 MB; the whole `viewer/` is 3.89 MB; limit 100 MB).
-- A `pages.yml` workflow runs on pushes to `task/M0.0-kit-setup` that touch `viewer/**`, and on `workflow_dispatch`;
-  it uploads the committed `viewer/` after checking the size and that `data/manifest.json` exists; job permissions
-  `contents: read`, `pages: write`, `id-token: write`; environment `github-pages`; actions SHA-pinned (ADR 0006).
-  **Not written:** the release commits of `actions/configure-pages`, `actions/upload-pages-artifact` and
-  `actions/deploy-pages` could not be looked up from the implementing session (GitHub access to those repositories was
-  refused), and they are not guessed.
-- Owner settings: Pages source "GitHub Actions"; add `task/M0.0-kit-setup` to the `github-pages` deployment branches.
+- **Owner decision, 2026-12-22: skip GitHub Pages for now.** The publishing clause moved from M1.8 to M1.8b.
+- Planned for M1.8b, not written: a `pages.yml` workflow that runs on pushes to `task/M0.0-kit-setup` touching
+  `viewer/**`, and on `workflow_dispatch`; it uploads the committed `viewer/` after checking the size and that
+  `data/manifest.json` exists; job permissions `contents: read`, `pages: write`, `id-token: write`; environment
+  `github-pages`; actions SHA-pinned (ADR 0006). The release commits of `actions/configure-pages`,
+  `actions/upload-pages-artifact` and `actions/deploy-pages` could not be looked up from the implementing session
+  (access refused) and are not guessed.
+- Owner settings for M1.8b: Pages source "GitHub Actions"; the `github-pages` environment must allow
+  `task/M0.0-kit-setup`.
 - Third-party files from unpkg only: MapLibre GL JS 6.23.1 (ES module, worker, CSS; needs WebGL2) and PMTiles 4.5.0
   (`dist/pmtiles.js`; its ES module imports `fflate` by bare name). Their sha256 are in `viewer.py` and the manifest.
   The page itself does not check them (no subresource integrity); the browser test does, against the cached copies.
@@ -30,4 +33,4 @@ merged into (ADR 0006).
 
 - unpkg sees each visitor's IP address; it is the only third party.
 - A viewer rebuild adds binary files to the git history (about 4 MB each time the data changes).
-- Range requests on GitHub Pages are untested until the first deploy.
+- Range requests on GitHub Pages are untested until the first deploy (M1.8b).

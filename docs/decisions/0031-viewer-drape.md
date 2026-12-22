@@ -1,6 +1,7 @@
 # 0031 — Viewer Sentinel-2 drape: window and stretch
 
-- **Status:** proposed (window and amended rule chosen by the owner on 2026-12-22)
+- **Status:** proposed. The owner chose SWM 2026 on 2026-12-22. The coded rule ("median scene date after the last
+  `low_by`") is the implementer's reading of the owner's amended rule and awaits the owner's confirmation at acceptance.
 - **Date:** 2026-12-22
 - **Task:** M1.8
 
@@ -12,11 +13,17 @@ which shows cloud, haze and holes. The last `low_by` is 2026-06-15.
 
 | window | acquisitions | median scene date | AOI share <= 2 clear obs | AOI share 0 obs | median obs | cost, peak RSS |
 |---|---|---|---|---|---|---|
-| SWM 2026 | 38 | 2026-07-17 | 0.02 % | 0.004 % | 15 | 214 s, 3.1 GB |
-| SIM 2026 | 15 | 2026-10-30 | 17.57 % | 2.97 % | 4 | 84 s, 1.4 GB |
+| SWM 2026 | 38 | 2026-07-17 | 0.02 % | 0.004 % | 15 | 179 s, 3.1 GB |
+| SIM 2026 | 15 | 2026-10-30 | 17.57 % | 2.97 % | 4 | 70 s, 1.4 GB |
 | FIM 2025 (on disk) | 14 | 2025-03-30 (before 06-15) | 15.4 % | 0.3 % | 4 | none |
 
-(Costs and median counts from the Step 0 probe; shares of the two 2026 windows from `outputs/M1.8/run_summary.json`.)
+(2026 windows: `outputs/M1.8/run_summary.json`; costs are per window in a fresh process, so they vary between runs.
+Median counts and the FIM 2025 row are from the Step 0 probe.)
+
+The median scene date is taken over all acquisitions, including those with no clear pixel. Weighted by clear AOI
+observations it is 2026-07-22 for SWM 2026 (unweighted 2026-07-17), also after 06-15.
+
+Licence and attribution source: https://ewds.climate.copernicus.eu/licences/ec-sentinel
 
 ## Decision
 
@@ -35,6 +42,12 @@ which shows cloud, haze and holes. The last `low_by` is 2026-06-15.
 
 - One median spans **five months of vegetation change** (ADR 0011). A pixel may show a state that held on no single
   date, and openings in May or June can be diluted by the months around them.
-- Every kept patch's `low_by` precedes the median date, not the window's start: the two 2026 patches (`low_by`
-  2026-05-30 and 2026-06-15) may be partly blended with their state before opening.
+- Every kept patch's `low_by` precedes the median date, not the window's start. For the two 2026 patches the median
+  has a small part of the window from on or before `low_by` (`outputs/M1.8/lowby_mix.csv`):
+
+| patch | `low_by` | median clear obs per pixel on or before / after | AOI share of clear observations on or before |
+|---|---|---|---|
+| 2026-r221c109 | 2026-05-30 | 2 / 16 | 10.4 % |
+| 2026-r256c262 | 2026-06-15 | 2 / 14 | 18.5 % |
+
 - A later kept patch or a later `AS_OF` changes the candidates; the rule then has to be rerun.
