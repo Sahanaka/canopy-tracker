@@ -1,8 +1,10 @@
 import hashlib
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
@@ -200,3 +202,25 @@ def test_fetch_vendor_rejects_a_bad_cached_file(tmp_path):
     V.vendor_path(tmp_path, url).write_bytes(b"tampered")
     with pytest.raises(RuntimeError, match="sha256"):
         V.fetch_vendor(tmp_path)
+
+
+VIEWER = Path(__file__).resolve().parents[1] / "viewer"
+
+
+def test_index_html_requests_only_the_pinned_cdn_files():
+    html = (VIEWER / "index.html").read_text()
+    urls = set(re.findall(r"https://[^\s\"']+", html))
+    # the worker is requested by maplibre-gl.mjs itself
+    assert urls == {u for u in V.VENDOR if not u.endswith("maplibre-gl-worker.mjs")}
+    assert "https://" not in (VIEWER / "app.js").read_text()
+
+
+def test_committed_viewer_data_matches_its_manifest_and_size_limit():
+    manifest = json.loads((VIEWER / "data" / "manifest.json").read_text())
+    for f in manifest["files"].values():
+        data = (VIEWER / "data" / f["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == f["sha256"], f["file"]
+    urls = {f["url"]: f["sha256"] for lib in manifest["libraries"] for f in lib["files"]}
+    assert urls == V.VENDOR
+    assert manifest["footer"] in (VIEWER / "index.html").read_text()
+    V.check_size(VIEWER)
