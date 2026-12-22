@@ -51,7 +51,7 @@ over the whole AOI (non-forest is outside Module A).
 ## Consequences
 
 - Every unit in each frame has a known, non-zero inclusion probability (same chapter, lines 149–152), inside the access
-  zone only. The one below-floor component outside it is `2025-r072c214` (900.0 m).
+  zone only. The one below-floor component outside it is `2025-r072c214` (beyond X).
 - **Expected precision of the control estimate.** Even with 0 of 25 controls opened in S3a and in S3b, the upper 95 %
   limit of opened non-detected forest is about **916 ha**, 8.7 times all mapped change (104.8 ha, M1.6)
   (`precision` in `design.json`). This sample cannot show that little was missed.

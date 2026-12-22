@@ -13,9 +13,10 @@ year.
 
 ## Decision
 
-- **Confirmed severe opening:** `opened = yes` and `removal_type` in {`clearfell`, `burnt`, `landslide`}, from a
+- **Confirmed severe opening:** `opened = yes` and `removal_type` in {`clearfell`, `burnt`, `landslide`,
+  `infrastructure`}, from a
   counting point (ADR 0036). The point nearest the target decides; others are listed.
-- Other verdicts: `partial`; `opened_other` (type `infrastructure`, `other`, `unknown` or blank); `not_opened`;
+- Other verdicts: `partial`; `opened_other` (type `other`, `unknown` or blank); `not_opened`;
   `unsure` (ADR 0008 D4b); `outside_period` (field year < 2005 − 1); `after_period` (field year > 2026); neither of
   these two is an omission; `not_visited` (with reason `no_access`, `unsafe`, `not_attempted`, `no_usable_point`);
   `not_reached` (after the last unit attempted in the schedule, ADR 0034). The period years come from the M1.6 run
@@ -28,7 +29,10 @@ year.
   - S1, S2: **share of patches confirmed at their target cell**, an upper bound on per-area user's accuracy;
   - S3a, S3b, weighted by N: **share of non-detected forest found opened (inside the access zone)**. It is not omission
     error, and producer's accuracy cannot be estimated from this design.
-  - S2 and S3a are reported with and without an opening within 30 m outside the unit.
+  - S2 is reported with and without an opening within 30 m outside the unit. For S3a, which lies next to mapped
+    detections by construction, the `opening_nearby` count is only listed ("expected: adjacent to a mapped detection;
+    not an omission estimate").
+  - A sensitivity row shows the counts with `infrastructure` not confirming.
   - The weighted Wilson limits are **approximate**; the report leads with them, not with a standard error that is zero
     when all units agree.
 - **Missing answers:** each share is bounded by counting `opened_other` and non-response as all not confirmed and as

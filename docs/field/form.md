@@ -48,6 +48,7 @@ Property names are the contract; the loader rejects anything marked "required" t
 | `replanted` | text | no | Value Map | `yes`, `no`, `unsure`: new planting on the opened ground |
 | `inside_outline` | text | when `target_id` is set | Value Map | `yes`, `no`: are you inside the unit outline in QField |
 | `opening_nearby` | text | no | Value Map | `yes`, `no`: an opening within 30 m but outside the unit |
+| `observer_blind` | text | no | Value Map | `yes`: you have not opened `design.json`; `no`: you have |
 | `canopy_open_pct` | integer | yes, unless `not_measured` | Range 0-100 | 0-100; **must be empty** when `openness_method` is `not_measured` |
 | `openness_method` | text | yes | Value Map, default `visual` | `visual`, `glama`, `not_measured` |
 | `photo_1`, `photo_2`, `photo_3` | text | no | Attachment, relative to project | `photos/<name>.jpg` (`.jpg`, `.jpeg`, `.png`), `/` separators, no `..` |
@@ -102,7 +103,21 @@ there, on purpose: **do not look it up before or during the trip.**
 - A point counts when it lies inside the unit, no farther from the target than the unit's edge margin, and
   `inside_outline` is `yes` (ADR 0036). Turn on QField position averaging and wait for the accuracy to settle.
   Hand-placed points are not counted by default.
-- Export the `targets` layer to `data/field/design/visits_<date>.geojson` (no private information in `visit_note`).
+- Export **only** the `targets` layer to `data/field/design/visits_<date>.geojson` (no private information in
+  `visit_note`). It holds nothing from OpenStreetMap; never export `roads_osm` or any layer with road values into
+  `data/field/`.
+- Set `observer_blind` to `yes` only if you have not opened `data/field/design/design.json`.
+
+**Hard gate at the start of M1.10: a dry run on the phone, before any unit is visited.** Record test points, export
+them, run `python -m highland.io` on the export, and check:
+
+1. every value map offers the codes of the field table;
+2. both hard constraints block saving (`removal_type` when `opened = yes`; `inside_outline` when `target_id` is set);
+3. `gps_accuracy_m` and `gps_time_utc` fill by default, the time with `Z` or an offset;
+4. `observed_at` has the form `2026-05-01T10:15:00+05:30`;
+5. a photo is stored as `photos/<name>.jpg`, relative to the project.
+
+If any check fails, fix the forms (or build the `.qgz`) before the trip.
 
 ## Export to GeoJSON
 

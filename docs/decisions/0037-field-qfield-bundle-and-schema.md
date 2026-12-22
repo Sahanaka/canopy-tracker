@@ -26,8 +26,11 @@ QGIS in the build environment.
 - **Schema additions:** `target_id`; `removal_type` (`clearfell`, `partial`, `burnt`, `landslide`, `infrastructure`,
   `other`, `unknown`; only when `opened = yes`, required by the form then, and warned about by the loader if missing, so
   that older points still load); `replanted` (`yes`, `no`, `unsure`); `inside_outline` and `opening_nearby` (`yes`,
-  `no`); `position_averaged_count`. `targets.visit_status`: `visited`, `no_access`, `unsafe`, `not_attempted`
+  `no`); `observer_blind` (`yes` = the observer has not opened `design.json`); `position_averaged_count`. `targets.visit_status`: `visited`, `no_access`, `unsafe`, `not_attempted`
   (default). No observer default; the form asks for a handle.
+- **Hard form constraints:** `removal_type` when `opened = yes`, and `inside_outline` whenever `target_id` is set.
+- **The `targets` layer holds no OSM value** (ids, visit order, coordinates, `visit_status`, `visit_note`), because its
+  export is committed. Road distance and way type are on the printed sheet and in `outputs/` only.
 - **What the observer does not see:** weak (ADR 0029), tea-pruning and majority-WorldCover-grass (`sh_grass_wc > 0.5`)
   caveats. They appear only in the comparison report.
 - The trip's `targets` layer is exported to `data/field/design/visits_<date>.geojson`.
@@ -35,4 +38,13 @@ QGIS in the build environment.
 ## Consequences
 
 - Without `removal_type`, thinning (which is not mapped) would look like omission.
-- The first trip must test the forms and the `observed_at`, `gps_time_utc` and photo defaults on a real device.
+- **Hard gate at the start of M1.10: a dry run on the phone, before any unit is visited.** Record test points, export
+  them, run `python -m highland.io` on the export, and check:
+
+  1. every value map offers the codes of the field table;
+  2. both hard constraints block saving (`removal_type` when `opened = yes`; `inside_outline` when `target_id` is set);
+  3. `gps_accuracy_m` and `gps_time_utc` fill by default, the time with `Z` or an offset;
+  4. `observed_at` has the form `2026-05-01T10:15:00+05:30`;
+  5. a photo is stored as `photos/<name>.jpg`, relative to the project.
+
+  If any check fails, fix the forms (or build the `.qgz`) before the trip.
