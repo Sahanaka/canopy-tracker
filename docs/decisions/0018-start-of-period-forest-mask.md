@@ -67,6 +67,8 @@ Options considered (plan D4): (A) WorldCover tree union an early-period high-NBR
 
 ## Amendment (2026-12-22, M1.6)
 
+- **Status:** amendment accepted by the owner on 2026-12-22.
+
 The accepted text above is unchanged. The owner decided, after the M1.6 science review, that the primary start-of-period mask for disturbance analysis is **`early_forest` alone** (baseline NDVI at or above the Gaussian-mixture cut of 0.6629, ADR 0023), not the union of Decision 1 and not the intersection. History: the owner first chose the **intersection** (WorldCover union AND early_forest) on 2026-12-21 after the phase-1 numbers, and changed to `early_forest` alone on 2026-12-22 after the review's numbers below. The union and the intersection are still computed and reported as sensitivities. Full record in ADR 0023. In this note "WorldCover tree" means any tree pixel in the 30 m cell (fraction > 0 in 2020 or 2021), as in Decision 1.
 
 - **Why WorldCover is not a necessary condition.** WorldCover is a 2020/2021 snapshot, which is the bias this ADR was written to avoid. Detection rates at the final k (11.5; cells with a qualifying drop, all AOI cells):

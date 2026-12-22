@@ -1,6 +1,6 @@
 # 0023 — Start-of-period forest mask: early_forest alone, and the search window
 
-- **Status:** proposed (owner decisions of 2026-12-21 and 2026-12-22 recorded below; the ADR itself is not yet accepted)
+- **Status:** accepted by the owner on 2026-12-22 (owner decisions of 2026-12-21 and 2026-12-22 recorded below)
 - **Date:** 2026-12-22
 - **Task:** M1.6
 - **Completes / amends:** ADR 0018

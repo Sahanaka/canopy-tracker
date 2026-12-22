@@ -1,6 +1,6 @@
 # 0026 — Recovery measures after a detected drop
 
-- **Status:** proposed
+- **Status:** accepted by the owner on 2026-12-22
 - **Date:** 2026-12-22
 - **Task:** M1.6
 

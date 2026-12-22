@@ -1,6 +1,6 @@
 # 0025 — Disturbance threshold: mirror-test false discovery rate
 
-- **Status:** proposed
+- **Status:** accepted by the owner on 2026-12-22
 - **Date:** 2026-12-22
 - **Task:** M1.6
 
