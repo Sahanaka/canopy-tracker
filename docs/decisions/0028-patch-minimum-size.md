@@ -1,6 +1,6 @@
 # 0028 — Minimum patch size: 13 cells (weakly supported, owner decision)
 
-- **Status:** proposed (the value was chosen by the owner on 2026-12-22)
+- **Status:** accepted by the owner on 2026-12-22 (the 13-cell value was chosen by the owner on 2026-12-22)
 - **Date:** 2026-12-22
 - **Task:** M1.7
 
