@@ -11,9 +11,10 @@ disturbance map (M1.9) and to train the class map (M2.3). **Every value is what 
    add `opened_years_ago` if you can estimate it.
 2. **Label the area, not the tree.** `class` is the dominant upper-canopy cover type of the homogeneous area around
    you, not the single tree you stand under. If the surroundings are mixed, say so with `secondary_class` and
-   `notes`, and where possible stand away from stand edges and roads. For the M1.9 trip the recommended area is the
-   30 m map cell: stand at least 15 m plus your reported GPS accuracy from any visible stand edge; "dominant" means the
-   largest share of the upper canopy, with no percentage threshold (ADR 0036, proposed; revisit at M2.3).
+   `notes`, and where possible stand away from stand edges and roads. For **M2 `class` reference
+   points**, stand at least 15 m plus your reported GPS accuracy from any visible stand edge; "dominant" means the
+   largest share of the upper canopy, with no percentage threshold (ADR 0036, proposed; revisit at M2.3). This edge rule
+   does **not** apply to the M1.9 sample units (see below).
 3. Stand where you measure and wait for the GPS to settle. Points you place by hand on the map are allowed, but the
    form records them as `position_source = manual`.
 4. **Privacy:** do not record homes or people. Points on private land go in the `private` layer (see below), never in
@@ -36,15 +37,17 @@ Property names are the contract; the loader rejects anything marked "required" t
 |---|---|---|---|---|
 | `point_id` | text | yes | Text, default `uuid('WithoutBraces')`, not editable | unique across all files |
 | `observed_at` | text | yes | Text, "Apply default value on update" **unticked**, default `replace(format_date(now(), 'yyyy-MM-dd HH:mm:ss'), ' ', 'T') \|\| '+05:30'` | ISO 8601 **with offset**, e.g. `2026-05-01T10:15:00+05:30`; not in the future |
-| `observer` | text | yes | Text, default `@cloud_username`, editable | initials/handle only |
+| `observer` | text | yes | Text, no default, label "observer (handle only, not your name)" | initials/handle only |
 | `class` | text | yes | Value Map | dominant upper-canopy cover type around the point: `pine`, `turpentine`, `eucalyptus`, `native_broadleaf`, `alstonia`, `tea`, `grassland`, `settlement`, `other`, `unsure` |
 | `secondary_class` | text | no | Value Map | a second **upper-canopy** component present (e.g. `eucalyptus` mixed into pine); same list but not `unsure` and not equal to `class`; understorey goes in `notes` |
 | `opened` | text | yes | Value Map | `yes`, `no`, `unsure`: evidence of canopy removal at the point, of any age |
 | `opened_years_ago` | integer | no | Range >= 0 | your estimate in whole years; only allowed when `opened` is `yes` |
 | `patch_id` | text | no | Text | id of a mapped disturbance patch if you were visiting one (M1.7) |
-| `target_id` | text | no | Text | id of the M1.9 sample unit you were visiting (patch id, or `ctl-r...c...` for a control); copy it from the sheet |
-| `removal_type` | text | no | Value Map | `clearfell`, `partial` (thinning or selective felling), `burnt`, `landslide`, `other`, `unknown`; only when `opened` is `yes` |
+| `target_id` | text | no | Text | neutral id of the M1.9 unit you were visiting (`U01`...); copy it from the sheet |
+| `removal_type` | text | when `opened` is `yes` | Value Map | `clearfell`, `partial` (thinning or selective felling), `burnt`, `landslide`, `infrastructure` (cleared for a building, road or line), `other`, `unknown`; only when `opened` is `yes`. The form requires it; the loader warns if it is missing |
 | `replanted` | text | no | Value Map | `yes`, `no`, `unsure`: new planting on the opened ground |
+| `inside_outline` | text | when `target_id` is set | Value Map | `yes`, `no`: are you inside the unit outline in QField |
+| `opening_nearby` | text | no | Value Map | `yes`, `no`: an opening within 30 m but outside the unit |
 | `canopy_open_pct` | integer | yes, unless `not_measured` | Range 0-100 | 0-100; **must be empty** when `openness_method` is `not_measured` |
 | `openness_method` | text | yes | Value Map, default `visual` | `visual`, `glama`, `not_measured` |
 | `photo_1`, `photo_2`, `photo_3` | text | no | Attachment, relative to project | `photos/<name>.jpg` (`.jpg`, `.jpeg`, `.png`), `/` separators, no `..` |
@@ -83,17 +86,23 @@ Notes on the entries:
 
 ## M1.9 field-check trip
 
-`python -m highland.field_run` writes `outputs/M1.9/qfield/highland_field.gpkg` with the observation layers already
-set up (`observations`, and `observations_private` for private land) and a printable sheet
-(`outputs/M1.9/sheet/index.html`). Rules for counting a point (ADR 0036):
+`python -m highland.field_run` writes `outputs/M1.9/qfield/highland_field.gpkg` (layers `targets`, `units` with all
+outlines, `roads_osm`, `aoi`, and the empty `observations` and `observations_private`) and a printable sheet
+(`outputs/M1.9/sheet/index.html`). Units have neutral ids (`U01`...). The sheet and phone do not say what the map shows
+there, on purpose: **do not look it up before or during the trip.**
 
-- Stand **inside** the unit, at least your reported GPS accuracy from its edge, and at least 15 m plus that accuracy
-  from any visible stand edge. Judge the 30 m around you, not one tree; "dominant" means the largest share of the
-  upper canopy.
-- Turn on QField position averaging and wait for the accuracy to settle. Hand-placed points are not counted by default.
-- Set `visit_status` on the `targets` layer for every unit you tried or skipped (`visited`, `no_access`, `unsafe`,
-  `not_attempted`). Export that layer to `data/field/design/visits_<date>.geojson` (no private information in
-  `visit_note`).
+- Take units in the order of the visit schedule. Set `visit_status` on the `targets` layer for every unit you tried or
+  passed over (`visited`, `no_access`, `unsafe`, `not_attempted`). Units after the last one you try are simply not part
+  of the trip.
+- **Stand at the target** and check in QField that you are inside the unit's outline; record that in `inside_outline`.
+  Put the unit id in `target_id`.
+- **Judge the unit itself** (for a single cell, the 30 m square), not your wider surroundings: `opened`, and if yes
+  `removal_type` (required).
+- Then record in `opening_nearby` whether there is an opening within 30 m but outside the unit.
+- A point counts when it lies inside the unit, no farther from the target than the unit's edge margin, and
+  `inside_outline` is `yes` (ADR 0036). Turn on QField position averaging and wait for the accuracy to settle.
+  Hand-placed points are not counted by default.
+- Export the `targets` layer to `data/field/design/visits_<date>.geojson` (no private information in `visit_note`).
 
 ## Export to GeoJSON
 

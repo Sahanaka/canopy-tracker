@@ -7,7 +7,7 @@
 ## Context
 
 The roadmap asks for reachable patches, near roads or paths if OpenStreetMap has them. Planetary Computer has no OSM
-collection (144 collections checked).
+collection.
 
 ## Decision
 
@@ -16,30 +16,47 @@ collection (144 collections checked).
   bridleway, steps, cycleway. `access=no` is excluded; `access=private` is kept (permission is asked anyway).
 - **Distance:** straight line from the target point to the nearest eligible way, in EPSG:32644. The sheet also shows
   the height difference and the steepest gradient along that line, from the buffered GLO-30 DEM (a surface model,
-  sampled every 15 m). They are information only and exclude nothing.
+  sampled every 15 m). Canopy edges in a surface model inflate the steepest gradient. They are information only and
+  exclude nothing.
 - **Access zone X = 845.1 m**, the largest distance among the 22 kept targets, so every kept patch is inside it.
-  S2 and the controls are drawn only within X. 99.8 % of the 78028 forest-start cells are within it.
+  S2 and the controls are drawn only within X. X is honest but is hardly a constraint: 99.8 % of the 78028 forest-start
+  cells are within it, 92.1 % within 305 m and 85.4 % within 200 m (`design.json`). The one below-floor component
+  outside is `2025-r072c214` (900.0 m).
 
 | set (metres) | n | min | p10 | p25 | p50 | p75 | p90 | max |
 |---|---|---|---|---|---|---|---|---|
 | kept patches | 22 | 5.3 | 13.2 | 35.9 | 65.5 | 170.4 | 305.1 | 845.1 |
 | below floor | 136 | 0.3 | 13.9 | 31.5 | 57.6 | 115.9 | 244.9 | 900.0 |
 
-- **Source:** one Overpass query for the AOI envelope plus 1 km. The snapshot used has `timestamp_osm_base`
-  2026-07-28T02:16:18Z, sha256 `64ecd57274990a7f97a3994c4cf6fd2f7117c8cf7cd2cf6fbfd2c95796262930`, 2332 ways, from
-  `overpass.private.coffee`. The main endpoint and Geofabrik were unreachable from the build environment.
-- **OSM data is not committed.** It stays in the git-ignored `outputs/M1.9/osm/`. The committed sample holds each
-  target's distance and way type only, with attribution ("Map data from OpenStreetMap",
-  https://www.openstreetmap.org/copyright, Open Database License). The repository has no licence file, so publishing
-  an OSM derivative is avoided.
+- **Source:** one Overpass query for the AOI envelope plus 1 km, answered by `overpass.private.coffee`, a public
+  instance run by a third party (Private.coffee), listed on the OpenStreetMap wiki,
+  https://wiki.openstreetmap.org/wiki/Overpass_API ("Private.coffee Overpass Instance"). The main endpoint and Geofabrik
+  were unreachable from the build environment. Snapshot: `timestamp_osm_base` 2026-07-28T02:16:18Z, sha256
+  `64ecd57274990a7f97a3994c4cf6fd2f7117c8cf7cd2cf6fbfd2c95796262930`, 2332 ways. `outputs/M1.9/osm/meta.json` records
+  the retrieval time (2026-12-22T16:40:18Z, taken from the file time) and the HTTP status (not recorded for this fetch;
+  new fetches record both).
+- **Canonical rebuild** (documented, not run here): take the OSM full-history planet
+  (https://planet.openstreetmap.org/planet/full-history/), cut it at `timestamp_osm_base` with
+  `osmium time-filter` (https://docs.osmcode.org/osmium/latest/osmium-time-filter.html), then apply the same bbox and
+  `highway` filter as the query in `design.json`.
+- **OSM data and per-unit OSM values are not committed.** The query result, `road_dist_m`, `road_highway` and the
+  GeoPackage stay in the git-ignored `outputs/M1.9/`. In git, only `access_x_m` and the three forest-share figures are
+  OSM-derived, with attribution ("Map data from OpenStreetMap", https://www.openstreetmap.org/copyright, ODbL); which
+  units were eligible also depends on OSM.
+- **ODbL reasoning** (our reading, not legal advice). ODbL 1.0 §6.2 leaves extraction of insubstantial parts free. The
+  OSMF guideline treats a one-off extraction of fewer than 100 features as not substantial
+  (https://osmfoundation.org/wiki/Licence/Community_Guidelines/Substantial_-_Guideline); four aggregate numbers are far
+  below that. The printed sheet and map images are Produced Works
+  (https://osmfoundation.org/wiki/Licence/Community_Guidelines/Produced_Work_-_Guideline) and carry attribution. The
+  GeoPackage holds a road extract: it is a database, is not published, and says ODbL in its `roads_osm` layer
+  description. Commit `4a4d278` held distance and way type for 94 targets; they are removed now but remain in history.
 
 Rejected: routing along the network (the off-road leg is the hard part, and it needs a new dependency); distance from
 the patch edge (the target is what is walked to).
 
 ## Consequences
 
-- A rerun elsewhere may fetch a different snapshot. The mirror served two different ones on the same day
-  (2026-05-31 and 2026-07-28, same way counts in the two), and an attic `[date:]` query failed there. The cached file
-  is the record; the `design` stage will not silently replace the committed sample.
+- A rerun elsewhere may fetch a different snapshot from a public instance. The cached file is the record; the `osm`
+  stage does not re-fetch it, and the `design` stage will not silently replace the committed sample.
 - Straight-line distance understates walking effort on steep ground, and unmapped estate tracks overstate it.
 - The zone is set by one far patch, so it restricts little. Estimates still apply to the zone only.

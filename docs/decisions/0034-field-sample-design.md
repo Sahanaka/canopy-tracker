@@ -24,12 +24,21 @@ Assessment units are the patch or component for detections and the 30 m cell for
 
 - The access zone is ADR 0035. Control cell centres lie at least 15 m (half a cell) inside the AOI.
 - S3a is the smallest geometric ring, so it adds no chosen number. Omissions of change tend to lie next to mapped
-  change (Olofsson, "Accuracy and Area Estimation", NASA NTRS 20250004331, lines 376–382).
+  change (Olofsson, "Accuracy and Area Estimation", NASA NTRS 20250004331, https://ntrs.nasa.gov/citations/20250004331, lines 376–382).
 - **Sizes are choices, not derived values.** The worst-case standard error of a proportion is 0.5/√n: n = 22 gives
   0.107, n = 25 gives 0.10. S2 matches S1. S3 totals 50, from M1.10's "~30 pine and ~20 native" reference points,
   split 25/25; the split is a choice. 94 units is many field days.
-- **Order.** `visit_order` is a seeded random permutation within each stratum, so any completed prefix is a simple
-  random sample. Cards are grouped by area for routing, but no unit is dropped for convenience.
+- **Order.** Each stratum is put in a seeded random order. One **visit schedule** (`visit_order` 1–94) interleaves the
+  strata in proportion to their sizes and keeps each stratum's own order, so any prefix of the schedule is a simple
+  random sample of every stratum. The realised sample ends at the last unit attempted: n per stratum is the prefix
+  length and π = n/N. Units beyond it are `not_reached`; only gaps inside the prefix are non-response.
+- **Blinding.** Units carry seeded neutral ids (U01–U94) on the sheet and in QField; no stratum, label year, size or
+  weak/tea/grass note is shown, and all outlines sit in one `units` layer. The mapping is in `design.json` and the
+  git-ignored outputs.
+- **What stays unblinded:** an outline of more than one cell can only be a detection, and the large S1 outlines are
+  recognisable as openings; single-cell S2 units look like controls. The S2 image and roads are visible. `design.json`
+  is readable in the repository, and if the observer is also the analyst, blinding depends on not opening it. Commit
+  `4a4d278` holds the earlier unblinded sample.
 - Simple random sampling is used rather than systematic sampling, although the same chapter prefers systematic
   selection for field visits (lines 185–193), because it keeps the prefix property.
 - The sample of record is `data/field/design/`. The `design` stage refuses to replace it unless `--resample` is given.
@@ -42,7 +51,10 @@ over the whole AOI (non-forest is outside Module A).
 ## Consequences
 
 - Every unit in each frame has a known, non-zero inclusion probability (same chapter, lines 149–152), inside the access
-  zone only.
+  zone only. The one below-floor component outside it is `2025-r072c214` (900.0 m).
+- **Expected precision of the control estimate.** Even with 0 of 25 controls opened in S3a and in S3b, the upper 95 %
+  limit of opened non-detected forest is about **916 ha**, 8.7 times all mapped change (104.8 ha, M1.6)
+  (`precision` in `design.json`). This sample cannot show that little was missed.
 - With n near 22–25, 95 % intervals are roughly ±0.2; M1.11 must report them.
-- Non-response (permission, safety) breaks the random-sample property; it is recorded with a reason and flagged.
-- The sheet prints each unit's stratum, so the observer is not blind to whether the map says it changed.
+- Non-response (permission, safety) breaks the random-sample property; it is recorded with a reason, flagged and
+  bounded (ADR 0038).
