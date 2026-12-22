@@ -226,6 +226,8 @@ def test_report_has_no_coordinates_of_private_points(tmp_path: Path) -> None:
         for value in (geom.x, geom.y):
             assert f"{value:.4f}" not in text
     assert table.total.sum() == len(UNITS)
+    assert "not estimable" in text and "nan" not in text
+    assert "| reported accuracy | 1/2 |" in text
 
 
 def test_query_bbox_contains_aoi() -> None:

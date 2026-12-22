@@ -1052,6 +1052,18 @@ def _md(table: pd.DataFrame, index: bool = True) -> str:
     return "\n".join([head, rule, *("| " + " | ".join(r) + " |" for r in fmt)])
 
 
+def _omission_line(zone: Mapping[str, float]) -> str:
+    head = "Omission rate in non-detected forest inside the access zone"
+    tail = "This is not an area-weighted accuracy of the whole AOI."
+    if math.isnan(zone["share"]):
+        return f"{head}: not estimable (S3a or S3b has no evaluable unit). {tail}"
+    se = "not estimable" if math.isnan(zone["se"]) else f"{zone['se']:.3f}"
+    return (
+        f"{head}: {zone['share']:.3f} (stratified SE {se}; weighted Wilson limits "
+        f"{zone['bound_lo']:.3f} to {zone['bound_hi']:.3f}). {tail}"
+    )
+
+
 def compare_report(
     points: gpd.GeoDataFrame,
     targets: pd.DataFrame,
@@ -1096,9 +1108,7 @@ def compare_report(
         "S1 is a census of the kept patches; its interval is for reference only. "
         "S1 and S2 targets are chosen spots inside patches.",
         "",
-        f"Omission rate in non-detected forest inside the access zone: {zone['share']:.3f} "
-        f"(stratified SE {zone['se']:.3f}; weighted Wilson limits {zone['bound_lo']:.3f} to "
-        f"{zone['bound_hi']:.3f}). This is not an area-weighted accuracy of the whole AOI.",
+        _omission_line(zone),
     ]
     if (est.loc[list(STRATA), "nonresponse"] > 0).any():
         out += ["", "**Non-response is above zero:** the visited units are no longer a random "
@@ -1130,7 +1140,8 @@ def compare_report(
         m = match_points(points, targets, units, known_ids, drms)
         v = unit_verdicts(m, points, targets, first_drop_year, visits, manual)
         e = stratum_estimates(v, frame_n).loc[list(STRATA)]
-        rows.append({"rule": name} | {k: f"{r.confirmed}/{r.n_eval}" for k, r in e.iterrows()})
+        cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
+        rows.append({"rule": name} | {k: f"{int(c)}/{int(n)}" for k, c, n in cells})
     out += [_md(pd.DataFrame(rows), index=False), "", "## Points to check", ""]
     listed = {
         "hand-placed or without accuracy (not counted)": matches.point_id[
