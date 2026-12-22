@@ -251,3 +251,10 @@ def test_area_labels() -> None:
         "C",
         "SE",
     ]
+
+
+def test_notes_flag_every_patch_without_a_core_cell() -> None:
+    patches = pd.DataFrame({"patch_id": ["a", "b", "c"], "sh_grass_wc": [0.0, 0.0, 0.0]})
+    notes = F.unit_notes(patches, ["a", "b", "c", "ctl-r001c001"], [15.0, 21.2, 45.0, 15.0])
+    assert "15 m from the edge" in notes[0] and "21 m from the edge" in notes[1]
+    assert notes[2] == "" and notes[3] == ""

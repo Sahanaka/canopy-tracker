@@ -518,7 +518,7 @@ def basemap_rgb(
 
 OSM_CREDIT = "Map data from OpenStreetMap, https://www.openstreetmap.org/copyright"
 MAP_HALF_M = 200.0  # smallest half-width of a sheet map
-NO_CORE_MARGIN_M = 15.0  # target of a patch with no core cell: one half cell from the edge
+CORE_MARGIN_M = 45.0  # a patch with a core cell has its target this far inside; without, 15-21 m
 SAFETY: tuple[str, ...] = (
     "Ask the owner or estate manager before entering land. Never enter without permission.",
     "Do not photograph homes or people, and do not record names.",
@@ -550,7 +550,7 @@ def unit_notes(patches: pd.DataFrame, ids: Sequence[str], margins: Sequence[floa
             )
         if uid in table.index and table.loc[uid, "sh_grass_wc"] > 0.5:
             notes.append("WorldCover maps it as grass: look for stumps or slash")
-        if not uid.startswith("ctl-") and margin <= NO_CORE_MARGIN_M:
+        if not uid.startswith("ctl-") and margin < CORE_MARGIN_M:
             notes.append(
                 f"target only {margin:.0f} m from the edge: check in QField that you are inside"
             )
@@ -583,7 +583,8 @@ def _map_png(
 
     x, y = target
     w, s, e, n = unit.bounds
-    half = max(MAP_HALF_M, (e - w) / 2 + 100, (n - s) / 2 + 100)
+    # centred on the target, wide enough for the whole unit
+    half = max(MAP_HALF_M, x - w + 40, e - x + 40, y - s + 40, n - y + 40)
     _, ny, nx = basemap.shape
     extent = (transform.c, transform.c + nx * transform.a, transform.f + ny * transform.e,
               transform.f)  # fmt: skip
@@ -628,7 +629,8 @@ def _card(r: Any, note: str, area: str, png: bytes) -> str:
         ("Access", way),
         (
             "Line to it",
-            f"{r.elev_diff_m:+.0f} m height, steepest {r.max_slope_deg:.0f}&deg; (DSM, indicative)",
+            f"target {abs(r.elev_diff_m):.0f} m {'above' if r.elev_diff_m >= 0 else 'below'} "
+            f"the way; steepest {r.max_slope_deg:.0f}&deg; (surface model, indicative)",
         ),
     )
     body = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows)
