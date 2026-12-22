@@ -1,6 +1,6 @@
 # 0020 — Landsat sensor harmonisation: what was computed, the selection criterion, and the gap
 
-- **Status:** proposed (recommendation D3 of docs/plans/M1.5.md, approved 2026-12-20, with the selection criterion revised after the science review of 2026-12-20, see Decision 3 and the plan's Deviations; **the Roy et al. variant was not computed**, see Decision 2, so the choice below is a provisional assumption and an open owner decision)
+- **Status:** accepted by the owner on 2026-12-21 (recommendation D3 of docs/plans/M1.5.md, with the near-date selection criterion of Decision 3). The owner accepted **no harmonisation (`none`)** as the M1.6 default; the Roy et al. variant was not computed (Decision 2)
 - **Date:** 2026-12-20
 - **Task:** M1.5
 
@@ -21,7 +21,7 @@ per-band OLS and RMA transforms between ETM+ and OLI surface reflectance (Table 
    The criterion is now on **near-coincident same-pixel pairs**: an L7 and an L8 scene at most 8 days apart (local dates, in any season-year), both valid at the pixel and inside the AOI; difference = L8 index minus L7 index (`near_date_pairs.csv`, `near_date_pooled.csv`, from the per-scene archive).
    - **Basis for the choice: the L7 to L8 pairs only.** `roy2016_ols` transforms L5 and L7 with the same coefficients, so L5 to L7 rows carry no information for this choice; L5 to L7 and L8 to L9 near-date pairs and all season-year medians are descriptive.
    - The M1.6 default is the variant whose L7 to L8 near-date difference is closer to zero in **both** NBR and NDMI; if the two indices disagree, or if the variant was not run, `none` stays. **How the pairs are summarised is not decided here** (open question below); per pair the table reports n pixels, median and interquartile range.
-   - **Open question for the owner: weighting, minimum pair size and decision margin.** All three are undecided and none is derived or invented here.
+   - **Weighting, minimum pair size and decision margin: deferred.** The owner accepted `none` on 2026-12-21 without running the Roy variant, so the criterion is not applied now. All three must be decided (none is derived or invented here) before a `roy2016_ols` run could replace `none`.
      1. *Minimum pair size.* It cannot be derived from the data: the eight candidate pair sizes are 0, 0, 8, 180, 504, 5,613, 14,876 and 47,529 pixels, with no natural break.
      2. *Weighting.* The pooled-pixel statistic is dominated by one scene: L7 2013-10-09 is in two pairs holding 62,405 of the 68,710 pooled pixels (90.8 %), and 10,784 pixels are counted more than once (up to 4 times), leaving 57,556 unique pixels (`near_date_weighting.csv`). The result changes with the weighting (variant `none`):
 
@@ -34,7 +34,7 @@ per-band OLS and RMA transforms between ETM+ and OLI surface reflectance (Table 
         The options are pooled pixels, per pair or per scene, and how a pixel used in several pairs is treated (once, or once per pair); the owner chooses.
      3. *Decision margin.* The per-pair NBR medians run from -0.053 to +0.077, a spread larger than any plausible Roy shift, so a margin below which `none` stays may be needed; whether and how large is for the owner.
    An L8 to L9 difference is reported and not corrected (both are OLI processed with LaSRC).
-4. **Provisional default for M1.6: `none`**, an assumption standing in for the criterion until the Roy variant has been run and the owner has decided the weighting, minimum pair size and margin.
+4. **Default for M1.6: `none`, accepted by the owner on 2026-12-21.** It stays the default unless the Roy Table 2 CSV is supplied at `data/harmonisation/roy2016_table2.csv`, the variant is run and the owner sets the weighting, minimum pair size and margin. M1.6 tests for a step at each sensor-era boundary (2012/2013 and the L5/L7 and L8/L9 transitions).
 
 ## Results (variant `none`)
 

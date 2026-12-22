@@ -1,6 +1,6 @@
 # 0022 — Terrain-illumination flag on the Landsat 30 m grid
 
-- **Status:** proposed (recommendation D8 of docs/plans/M1.5.md, approved 2026-12-20)
+- **Status:** accepted by the owner on 2026-12-21 (recommendation D8 of docs/plans/M1.5.md)
 - **Date:** 2026-12-20
 - **Task:** M1.5
 

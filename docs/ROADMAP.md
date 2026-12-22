@@ -39,7 +39,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
 - [x] **M1.4 Land-cover mask** — `notebooks/04_landcover.ipynb`
   - ESA WorldCover (`esa-worldcover`, 2020/2021) tree-cover mask at 10 m and 30 m (30 m aggregation rule in an ADR); share of AOI per class reported.
   - ADR on the forest mask for disturbance analysis: WorldCover is a 2020/2021 snapshot, so stands opened before then must not be masked out (see CLAUDE.md "Land cover").
-- [ ] **M1.5 Landsat annual composites** — `notebooks/05_landsat_annual.ipynb`
+- [x] **M1.5 Landsat annual composites** — `notebooks/05_landsat_annual.ipynb`
   - C2 scaling, QA_PIXEL mask, sensor harmonisation (ADR), annual median NBR and NDMI from the first year the M1.1 ADR supports → now, at 30 m.
   - Plot: count of clear observations per pixel per year (to show where the record is too thin).
 - [ ] **M1.6 Disturbance detection v1**

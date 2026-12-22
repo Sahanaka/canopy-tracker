@@ -1,6 +1,6 @@
 # 0021 — Landsat annual composites: season-year, statistic, thin flag, baseline and archive
 
-- **Status:** proposed (recommendations D4, D6, D7, D9 and D10 of docs/plans/M1.5.md, approved 2026-12-20; the 1994-1997 gap-tolerant option stays with the owner, as ADR 0011 left it)
+- **Status:** accepted by the owner on 2026-12-21 (recommendations D4, D6, D7, D9 and D10 of docs/plans/M1.5.md; the 1994-1997 gap-tolerant option stays with the owner, as ADR 0011 left it)
 - **Date:** 2026-12-20
 - **Task:** M1.5
 
