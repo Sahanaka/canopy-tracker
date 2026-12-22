@@ -1,6 +1,6 @@
 # 0024 — Year-on-year drop metric, dating rule, offset correction and sensor-era handling
 
-- **Status:** proposed
+- **Status:** accepted by the owner on 2026-12-22
 - **Date:** 2026-12-22
 - **Task:** M1.6
 
