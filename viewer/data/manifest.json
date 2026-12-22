@@ -1,0 +1,255 @@
+{
+ "about": [
+  "Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+  "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.",
+  "Contains modified Copernicus Sentinel data 2026.",
+  "Grey around the terrain is outside the elevation data.",
+  "Privacy: no tracking and no cookies. The page loads MapLibre GL JS and PMTiles from unpkg.com, which sees your IP address."
+ ],
+ "aoi_bounds": [
+  80.902112,
+  6.767647,
+  80.992625,
+  6.858117
+ ],
+ "bounds": [
+  80.891204,
+  6.75666,
+  81.003621,
+  6.869024
+ ],
+ "default_exaggeration": 1,
+ "drape": {
+  "first_date": "2026-05-01",
+  "last_date": "2026-09-28",
+  "n_acquisitions": 38,
+  "season": "SWM",
+  "season_year": 2026,
+  "share_le2_obs": 0.00018,
+  "share_zero_obs": 4.4e-05,
+  "stretch_percentiles": [
+   2.0,
+   98.0
+  ],
+  "stretch_reflectance": [
+   0.0189,
+   0.1348
+  ]
+ },
+ "exaggeration_options": [
+  1,
+  2,
+  3
+ ],
+ "files": {
+  "patches_index": {
+   "bytes": 9790,
+   "file": "patches_index.json",
+   "sha256": "5f44c7997972369fd4fe03f53a6183d65c13ff564025d61d6ab8c93b01d9ad0c",
+   "type": "json"
+  },
+  "s2": {
+   "attribution": "Contains modified Copernicus Sentinel data 2026",
+   "bounds": [
+    80.9020673521052,
+    6.767608446079927,
+    80.99266999939346,
+    6.858169058387724
+   ],
+   "bytes": 2942115,
+   "file": "s2_truecolour.pmtiles",
+   "format": "webp",
+   "maxzoom": 14,
+   "minzoom": 10,
+   "sha256": "19a9519f6d96118b30c0a475db1418d74ecde9607a548f2f257f79d89c4afc93",
+   "type": "raster"
+  },
+  "terrain": {
+   "attribution": "Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+   "bounds": [
+    80.89120360825606,
+    6.756660433117048,
+    81.00362051442308,
+    6.869024331547203
+   ],
+   "bytes": 869396,
+   "encoding": "terrarium",
+   "file": "terrain.pmtiles",
+   "format": "webp",
+   "maxzoom": 13,
+   "minzoom": 10,
+   "sha256": "743a034770cee177241c6b1a197770d58effae86263b6b398621f9929bbfbf50",
+   "type": "raster-dem"
+  },
+  "vectors": {
+   "bytes": 37772,
+   "file": "vectors.pmtiles",
+   "format": "mvt",
+   "layers": [
+    "patches",
+    "below_floor",
+    "aoi",
+    "dem_outside"
+   ],
+   "maxzoom": 14,
+   "minzoom": 10,
+   "sha256": "927ccbd660b74ad04d55b1d5b66b16c65a97f72f69684ba7192a512c0b18fe0f",
+   "type": "vector"
+  }
+ },
+ "files_bytes": 3859073,
+ "footer": "3D is for viewing, not measuring. Every number comes from the 2D outputs (outputs/M1.7). Terrain: Copernicus GLO-30 DSM (canopy included).",
+ "hillshade": {
+  "altitude_deg": 45,
+  "anchor": "map",
+  "direction_deg": 315,
+  "method": "basic"
+ },
+ "legends": {
+  "aoi": {
+   "notes": [
+    "Dashed outline."
+   ],
+   "title": "Area of interest"
+  },
+  "below_floor": {
+   "notes": [
+    "Grey outline. Not shown to be false (ADR 0028). Not in the year counts."
+   ],
+   "title": "Below the 13-cell floor (136 components)"
+  },
+  "hillshade": {
+   "notes": [
+    "Light from 315 degrees, 45 degrees high; not the sun of any image date.",
+    "Grey surround: outside the elevation data. Heights are metres above EGM2008.",
+    "Surface model (TanDEM-X, 2011 to 2015): canopy is included, so stands opened since can still look raised.",
+    "12 patches labelled 2005 to 2015 were opened before or during those acquisitions."
+   ],
+   "title": "Hillshade"
+  },
+  "patches": {
+   "notes": [
+    "The event is in the label year or the year before.",
+    "Neighbouring years look alike: read the year in the popup or the list.",
+    "Solid outline in the year colour; dashed: weakly supported, check before relying on it (ADR 0029).",
+    "Severe NBR drops only (stand-replacing or burn-type); thinning is not mapped."
+   ],
+   "title": "Patches of 13 cells or more, by season-year label"
+  },
+  "s2": {
+   "notes": [
+    "Image is May–Sep 2026, after the events, except 2 openings first seen during these months; earlier openings may have regrown or been replanted, so a green patch is not evidence the detection is wrong.",
+    "Median of 38 dates, 2026-05-01 to 2026-09-28: it mixes months of vegetation change.",
+    "Display stretch 0.019 to 0.135 reflectance, the same for red, green and blue.",
+    "Transparent: no clear observation. 0.02% of AOI pixels have 2 or fewer."
+   ],
+   "title": "Sentinel-2 true colour, SWM 2026"
+  }
+ },
+ "libraries": [
+  {
+   "files": [
+    {
+     "sha256": "f99eb3be858d8282bb7d02c7b5523e733b5a1dbd2ed9fcd80ca0439d9ee2b2f5",
+     "url": "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs"
+    },
+    {
+     "sha256": "e3fcb6ebf12f6192267019387b9d430c84303a78102e8270340f5366099dbd57",
+     "url": "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl-worker.mjs"
+    },
+    {
+     "sha256": "f93fe18e5d97ae0253cd2466781e5fb0f44504f89506b8d7a6eb5913c10a5f08",
+     "url": "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css"
+    }
+   ],
+   "name": "maplibre-gl",
+   "version": "6.23.1"
+  },
+  {
+   "files": [
+    {
+     "sha256": "caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c",
+     "url": "https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"
+    }
+   ],
+   "name": "pmtiles",
+   "version": "4.5.0"
+  }
+ ],
+ "max_bounds": [
+  80.859375,
+  6.664608,
+  81.210937,
+  7.013668
+ ],
+ "min_cells": 13,
+ "n_patches": 22,
+ "schema": 1,
+ "sources": {
+  "M1.6/disturbance_year.tif": "e727236a7ce77a482a5ae7866bce4ada457f88226a5502287e7f838c9f5e07f2",
+  "M1.7/patches.csv": "4ea046c3175578de083561364b46edeb72e1b956543e3b860717caf56808788f",
+  "M1.7/patches.geojson": "3611c3d180c8ec0dbf7bd176e5ba92725fc626ba32d5f6aa2ef5052305cb2fd8",
+  "M1.7/run_summary.json": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07",
+  "M1.8/dem_glo30_buffered.tif": "4f1ca0d335c71a086dd4c37e26c8acb86817faf90e41ed3a4737e971d09f6753",
+  "M1.8/s2/s2_2026_SWM_obs.tif": "8962211eed75ddbb220a56f18d5e7affe35d2709414fbb505befb38b4727f41b",
+  "M1.8/s2/s2_2026_SWM_reflectance.tif": "ef4a904a879d8896187b8358cc2f44d8b6daf6a7ce3eff3e54d4839c64ea009d"
+ },
+ "title": "Highland Canopy: severe NBR drops (stand-replacing or burn-type), Bandarawela–Haputale",
+ "weak_patch_ids": [
+  "2019-r009c110",
+  "2026-r256c262",
+  "2005-r327c126"
+ ],
+ "years": {
+  "colours": {
+   "2005": "#440154",
+   "2006": "#471365",
+   "2007": "#482374",
+   "2008": "#46327e",
+   "2009": "#424086",
+   "2010": "#3d4e8a",
+   "2011": "#365c8d",
+   "2012": "#31688e",
+   "2013": "#2c738e",
+   "2014": "#277f8e",
+   "2015": "#238a8d",
+   "2016": "#1f968b",
+   "2017": "#1fa187",
+   "2018": "#26ad81",
+   "2019": "#35b779",
+   "2020": "#4ac16d",
+   "2021": "#65cb5e",
+   "2022": "#81d34d",
+   "2023": "#a0da39",
+   "2024": "#c0df25",
+   "2025": "#dfe318",
+   "2026": "#fde725"
+  },
+  "counts": {
+   "2005": 3,
+   "2006": 0,
+   "2007": 2,
+   "2008": 2,
+   "2009": 0,
+   "2010": 0,
+   "2011": 4,
+   "2012": 0,
+   "2013": 0,
+   "2014": 1,
+   "2015": 0,
+   "2016": 0,
+   "2017": 0,
+   "2018": 0,
+   "2019": 2,
+   "2020": 0,
+   "2021": 0,
+   "2022": 1,
+   "2023": 0,
+   "2024": 3,
+   "2025": 2,
+   "2026": 2
+  },
+  "first": 2005,
+  "last": 2026
+ }
+}

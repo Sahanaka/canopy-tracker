@@ -24,6 +24,9 @@ dependencies:
   - pyarrow==25.0.0
   # modelling and plotting
   - scikit-learn==1.9.1
+  # web viewer tiles: PMTiles writer and WebP encoding (M1.8 D11)
+  - pmtiles==3.8.2
+  - pillow==13.0.0
   - matplotlib==3.11.2
   - jupyterlab==4.6.4
   # transitive packages pinned because they decide pixel values / alignment (see ADR 0004)

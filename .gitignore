@@ -13,3 +13,6 @@ outputs/*
 # field data: photos (EXIF GPS, size) and points on private land are never committed (ADR 0008)
 data/field/photos/
 data/field/private/
+
+# downloaded CDN files for the offline viewer test (python -m highland.viewer vendor)
+.cache/

@@ -11,3 +11,6 @@ dependencies:
   - trame-vtk==2.11.17
   - trame-vuetify==3.3.0
   - pytest-playwright==0.10.0
+  # engine matching the preinstalled Chromium 158 of the development container (M1.8 probe)
+  - playwright-python==1.65.3
+  - playwright==1.65.2
