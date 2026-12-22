@@ -149,7 +149,7 @@ def test_every_layer_toggles(viewer_page):
     groups = {
         "s2": ["s2"],
         "hillshade": ["hillshade"],
-        "patches": ["patches-fill", "patches-line", "patches-weak"],
+        "patches": ["patches-fill", "patches-casing", "patches-line", "patches-weak"],
         "below_floor": ["below-floor-line"],
         "aoi": ["aoi-line"],
     }
@@ -226,6 +226,15 @@ def test_weak_patch_from_the_list_and_top_down_view(viewer_page):
     page.get_by_role("button", name="2D top-down").click()
     _settle(page)
     assert scale.is_visible()
+    bar = scale.bounding_box()
+    for other in ("#exaggeration-text", ".maplibregl-ctrl-attrib"):
+        box = page.locator(other).bounding_box()
+        assert (
+            bar["x"] + bar["width"] <= box["x"]
+            or box["x"] + box["width"] <= bar["x"]
+            or bar["y"] + bar["height"] <= box["y"]
+            or box["y"] + box["height"] <= bar["y"]
+        ), f"scale bar overlaps {other}"
     assert page.evaluate("highland.map.getTerrain()") is None
     assert page.evaluate("highland.map.getPitch()") == 0
     assert "2D top-down" in page.inner_text("#exaggeration-text")
@@ -247,3 +256,25 @@ def test_narrow_screen_starts_with_the_attribution_folded(viewer_page):
     _shot(page, "m18_phone")
     page.locator(".maplibregl-ctrl-attrib-button").click()
     assert "Copernicus" in inner.inner_text()
+
+
+def _centres_in_view(page):
+    patches = _data("patches_index.json")["patches"]
+    size = page.locator("#map canvas").bounding_box()
+    points = page.evaluate(
+        "ps => ps.map(p => highland.map.project(p))", [[p["lon"], p["lat"]] for p in patches]
+    )
+    return sum(0 <= q["x"] <= size["width"] and 0 <= q["y"] <= size["height"] for q in points)
+
+
+@pytest.mark.parametrize(("width", "height", "centres"), [(1920, 1080, 22), (390, 844, 21)])
+def test_patches_in_the_first_view(viewer_page, width, height, centres):
+    """ADR 0030: what the first view shows on a wide screen and on a phone."""
+    page = viewer_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.reload()
+    _ready(page)
+    _settle(page)
+    assert _centres_in_view(page) == centres
+    if width == 1920:
+        assert _rendered(page) == _data("manifest.json")["n_patches"] == 22

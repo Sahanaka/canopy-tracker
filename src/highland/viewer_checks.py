@@ -114,6 +114,27 @@ def drape_check(
     )
 
 
+def vector_check(patches_path: Path, tiles_path: Path, crs: str = "EPSG:32644") -> pd.DataFrame:
+    """Return the largest distance (m) of an original patch vertex from its decoded boundary."""
+    import geopandas as gpd
+    import pyogrio
+    import shapely
+
+    original = gpd.read_file(patches_path).to_crs(crs)
+    decoded = pyogrio.read_dataframe(tiles_path, layer="patches").to_crs(crs)
+    worst = 0.0
+    for row in original.itertuples():
+        pieces = decoded[decoded.patch_id == row.patch_id].geometry
+        if pieces.empty:
+            raise RuntimeError(f"patch {row.patch_id} is missing from {tiles_path.name}")
+        edge = shapely.union_all(pieces.make_valid().values).boundary
+        points = shapely.points(shapely.get_coordinates(row.geometry))
+        worst = max(worst, float(shapely.distance(points, edge).max()))
+    return pd.DataFrame(
+        [{"layer": "patches", "n_patches": len(original), "max_vertex_displacement_m": worst}]
+    )
+
+
 def lake_figure(
     dem: NDArray, dtr: Affine, rgb: NDArray, str_: Affine, crs: str, hi: float, path: Path
 ) -> None:
@@ -163,7 +184,7 @@ def lake_figure(
 
 
 def run(root: Path, data: Path | None = None) -> dict[str, Any]:
-    """Write the two check tables and the lake figure into root/outputs/M1.8."""
+    """Write the three check tables and the lake figure into root/outputs/M1.8."""
     import rasterio
 
     from highland.aoi import load_aoi
@@ -187,8 +208,10 @@ def run(root: Path, data: Path | None = None) -> dict[str, Any]:
     terrain.to_csv(out / "terrain_tile_check.csv", index=False)
     s2 = drape_check(rgb, str_, scrs, lo, hi, data / "s2_truecolour.pmtiles")
     s2.to_csv(out / "drape_tile_check.csv", index=False)
+    vectors = vector_check(root / "outputs" / "M1.7" / "patches.geojson", data / "vectors.pmtiles")
+    vectors.to_csv(out / "vector_tile_check.csv", index=False)
     lake_figure(dem, dtr, rgb, str_, scrs, hi, out / "lake_alignment.png")
-    return {"terrain": terrain, "drape": s2}
+    return {"terrain": terrain, "drape": s2, "vectors": vectors}
 
 
 def main() -> int:

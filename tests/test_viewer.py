@@ -106,9 +106,12 @@ def test_build_writes_every_file_and_a_consistent_manifest(built):
     assert None in [p["slope_mean"] for p in index]  # NaN is written as null
     assert "timestamp" not in json.dumps(m)
     assert m["title"] == V.TITLE
+    assert m["files_bytes"] == sum((dest / f["file"]).stat().st_size for f in m["files"].values())
+    size = json.loads((built[0] / "M1.8" / "run_summary.json").read_text())["viewer_size"]
+    assert size["data_bytes"] == sum(p.stat().st_size for p in dest.iterdir())
     assert "except 1 openings" in m["legends"]["s2"]["notes"][0]
     assert any(
-        n.startswith("1 patches labelled 2005 to 2014") for n in m["legends"]["hillshade"]["notes"]
+        n.startswith("1 patches labelled 2005 to 2015") for n in m["legends"]["hillshade"]["notes"]
     )
     west, south, east, north = m["max_bounds"]
     assert west < m["bounds"][0] and north > m["bounds"][3]
@@ -259,5 +262,7 @@ def test_tile_checks_on_a_synthetic_build(built):
         n_obs = src.read(1)
     inside = aoi_inside_mask(_aoi(), V._geobox(n_obs.shape, str_, CRS))
     lo, hi = V.stretch_limits(rgb, inside & (n_obs >= V.STRETCH_MIN_OBS))
+    vec = K.vector_check(root / "M1.7" / "patches.geojson", dest / "vectors.pmtiles")
+    assert vec.n_patches[0] == 3 and vec.max_vertex_displacement_m[0] < 1.0
     s2 = K.drape_check(rgb, str_, CRS, lo, hi, dest / "s2_truecolour.pmtiles")
     assert (s2.max_abs_vs_fresh_render_dn == 0).all()

@@ -4,7 +4,7 @@
 const LAYER_GROUPS = {
   s2: ["s2"],
   hillshade: ["hillshade"],
-  patches: ["patches-fill", "patches-line", "patches-weak"],
+  patches: ["patches-fill", "patches-casing", "patches-line", "patches-weak"],
   below_floor: ["below-floor-line"],
   aoi: ["aoi-line"],
 };
@@ -83,10 +83,12 @@ function style(manifest) {
       vector("below-floor-line", "line", "below_floor",
         { "line-color": "#d0d0d0", "line-width": 1.5 }, { layout: { visibility: "none" } }),
       vector("patches-fill", "fill", "patches", { "fill-color": colour, "fill-opacity": 0.45 }),
+      // white casing under a year-coloured outline, so dark years stay visible on dark imagery
+      vector("patches-casing", "line", "patches", { "line-color": "#ffffff", "line-width": 3.5 }),
       vector("patches-line", "line", "patches",
-        { "line-color": "#000000", "line-width": 1.5 }, { filter: ["!", weak] }),
+        { "line-color": colour, "line-width": 2 }, { filter: ["!", weak] }),
       vector("patches-weak", "line", "patches",
-        { "line-color": "#ffffff", "line-width": 2.5, "line-dasharray": [2, 1.5] }, { filter: weak }),
+        { "line-color": colour, "line-width": 2, "line-dasharray": [2, 1.5] }, { filter: weak }),
       // hides the flat extension of the elevation data beyond the DEM
       vector("dem-outside", "fill", "dem_outside", { "fill-color": BACKGROUND }),
     ],
@@ -185,7 +187,7 @@ export async function start(maplibregl, pmtiles) {
     $("top-down").setAttribute("aria-pressed", String(flat));
     applyTerrain();
     if (flat) {
-      map.addControl(scaleBar, "bottom-left");
+      map.addControl(scaleBar, "bottom-right"); // stacks above the attribution
       map.dragRotate.disable();
       map.touchPitch.disable();
     } else {
@@ -293,6 +295,7 @@ export async function start(maplibregl, pmtiles) {
       : ["all", [">=", ["get", "year_to"], low], ["<=", ["get", "year_to"], high]];
     const weak = ["in", ["get", "patch_id"], ["literal", manifest.weak_patch_ids]];
     map.setFilter("patches-fill", patchFilter);
+    map.setFilter("patches-casing", patchFilter);
     map.setFilter("patches-line", ["all", patchFilter, ["!", weak]]);
     map.setFilter("patches-weak", ["all", patchFilter, weak]);
     map.setFilter("below-floor-line", patchFilter);

@@ -97,6 +97,7 @@
    "type": "vector"
   }
  },
+ "files_bytes": 3859073,
  "footer": "3D is for viewing, not measuring. Every number comes from the 2D outputs (outputs/M1.7). Terrain: Copernicus GLO-30 DSM (canopy included).",
  "hillshade": {
   "altitude_deg": 45,
@@ -121,8 +122,8 @@
    "notes": [
     "Light from 315 degrees, 45 degrees high; not the sun of any image date.",
     "Grey surround: outside the elevation data. Heights are metres above EGM2008.",
-    "Surface model (TanDEM-X, Dec 2010 to Jan 2015): canopy is included, so stands opened since can still look raised.",
-    "12 patches labelled 2005 to 2014 were opened before or during those acquisitions."
+    "Surface model (TanDEM-X, 2011 to 2015): canopy is included, so stands opened since can still look raised.",
+    "12 patches labelled 2005 to 2015 were opened before or during those acquisitions."
    ],
    "title": "Hillshade"
   },
@@ -130,7 +131,7 @@
    "notes": [
     "The event is in the label year or the year before.",
     "Neighbouring years look alike: read the year in the popup or the list.",
-    "Dashed outline: weakly supported, check before relying on it (ADR 0029).",
+    "Solid outline in the year colour; dashed: weakly supported, check before relying on it (ADR 0029).",
     "Severe NBR drops only (stand-replacing or burn-type); thinning is not mapped."
    ],
    "title": "Patches of 13 cells or more, by season-year label"

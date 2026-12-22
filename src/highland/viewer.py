@@ -56,8 +56,8 @@ VENDOR: dict[str, str] = {
 MIN_ZOOM = 10
 S2_RES_M = 10.0
 DEM_RES_M = 30.0
-DEM_ACQUIRED = "Dec 2010 to Jan 2015"  # TanDEM-X epoch of GLO-30 (ADR 0030)
-DEM_LAST_FULL_LABEL = 2014  # last season-year wholly before the end of the acquisitions
+DEM_ACQUIRED = "2011 to 2015"  # TanDEM-X acquisitions of GLO-30, source in ADR 0030
+DEM_LAST_FULL_LABEL = 2015  # last label year that can fall in the 2011–2015 acquisitions
 MIN_CELLS = 13  # ADR 0028; the ADR 0029 weak list is valid only for this floor
 WEAK_PATCH_IDS = ("2019-r009c110", "2026-r256c262", "2005-r327c126")  # ADR 0029
 STRETCH_PERCENTILES = (2.0, 98.0)  # display convention (ADR 0031)
@@ -480,7 +480,7 @@ def build(
                 "notes": [
                     "The event is in the label year or the year before.",
                     "Neighbouring years look alike: read the year in the popup or the list.",
-                    "Dashed outline: weakly supported, check before relying on it (ADR 0029).",
+                    "Solid outline in the year colour; dashed: weakly supported, check before relying on it (ADR 0029).",
                     "Severe NBR drops only (stand-replacing or burn-type); thinning is not mapped.",
                 ],
             },
@@ -509,8 +509,15 @@ def build(
         ],
         "sources": {k: _sha(p) for k, p in sources.items()},
     }
+    manifest["files_bytes"] = sum(f["bytes"] for f in manifest["files"].values())
     _write_json(dest / "manifest.json", manifest)
     total = check_size(dest.parent if (dest.parent / "index.html").exists() else dest)
+    # sizes for the record (ADR 0033); not read back by any build
+    run18["viewer_size"] = {
+        "data_bytes": sum((dest / n).stat().st_size for n in BUILD_FILES),
+        "viewer_bytes": total,
+    }
+    (m18 / "run_summary.json").write_text(json.dumps(run18, indent=1, sort_keys=True) + "\n")
     log.info("viewer: %.2f MB", total / 1e6)
     return manifest
 

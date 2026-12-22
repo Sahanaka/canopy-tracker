@@ -323,12 +323,48 @@ clear-weighted median of the chosen window is {weighted}. Cost per window (fresh
 - `lowby_mix.csv`: clear observations on or before `low_by` against after, for patches first seen
   inside the chosen window.
 - `srtm_minus_glo30.csv`: {srtm}
-- `terrain_tile_check.csv`, `drape_tile_check.csv`, `lake_alignment.png`: written by
+- `window_candidates.csv`: the candidate windows and the FIM 2025 composite of M1.6.
+- `terrain_tile_check.csv`, `drape_tile_check.csv`, `vector_tile_check.csv`, `lake_alignment.png`:
+  written by
   `python -m highland.viewer_checks` after the build.
 
 Environment: `environment.explicit.txt` ({env}). rasterio {rio}, GDAL {gdal}, PROJ {proj},
 odc-stac {odc}, odc-geo {geo}.
 """
+
+
+def window_row(out_dir: Path, season: str, sy: int, inside: NDArray[np.bool_]) -> dict[str, Any]:
+    """Return acquisitions, median date and clear-observation shares (0-1) of a written window."""
+    import rasterio
+
+    paths = C._paths(out_dir, season, sy)
+    meta = json.loads(paths["meta"].read_text())
+    with rasterio.open(paths["obs"]) as src:
+        n = src.read(list(src.descriptions).index("n_obs") + 1)[inside]
+    dates = [date.fromisoformat(x["acq_id"].rsplit("_", 1)[1]) for x in meta["scenes"]]
+    return {
+        "window": f"{season} {sy}",
+        "n_acquisitions": len(dates),
+        "median_scene_date": str(median_date(dates)),
+        "median_clear_obs": float(np.median(n)),
+        "share_le2_obs": float((n <= C.THIN_MAX_OBS).mean()),
+        "share_zero_obs": float((n == 0).mean()),
+    }
+
+
+def window_table(root: Path, out: Path, aoi: Any, drape: dict[str, Any]) -> list[dict[str, Any]]:
+    """Write window_candidates.csv: the candidates and the FIM 2025 composite of M1.6."""
+    fine = stac.s2_10m_geobox(aoi, *GRID_SEARCH)
+    inside = aoi_inside_mask(aoi, fine)
+    rows = [
+        {**window_row(out / "s2", r["season"], r["season_year"], inside), "candidate": True}
+        for r in drape["candidates"]
+    ]
+    old = root / "outputs" / "M1.6" / "s2_windows"
+    if C._paths(old, "FIM", 2025)["obs"].exists():
+        rows.append({**window_row(old, "FIM", 2025, inside), "candidate": False})
+    pd.DataFrame(rows).to_csv(out / "window_candidates.csv", index=False)
+    return rows
 
 
 def readme_stage(
@@ -337,6 +373,7 @@ def readme_stage(
     drape: dict[str, Any],
     mix: dict[str, Any],
     srtm: dict[str, Any] | None,
+    windows: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Write README.md, run_summary.json and the environment export."""
     from importlib.metadata import version
@@ -390,6 +427,7 @@ def readme_stage(
         "drape": drape,
         "low_by_mix": mix,
         "srtm_minus_glo30": srtm,
+        "window_table": windows,
         "versions": versions,
     }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
@@ -430,7 +468,8 @@ def run(root: Path, force: bool = False) -> dict[str, Any]:
         force,
     )
     srtm = terrain_compare(out, aoi)
-    return readme_stage(out, dem, drape, mix, srtm)
+    windows = window_table(root, out, aoi, drape)
+    return readme_stage(out, dem, drape, mix, srtm, windows)
 
 
 def main(argv: list[str] | None = None) -> int:
