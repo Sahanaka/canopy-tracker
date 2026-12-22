@@ -17,8 +17,9 @@ which shows cloud, haze and holes. The last `low_by` is 2026-06-15.
 | SIM 2026 | 15 | 2026-10-30 | 17.57 % | 2.97 % | 4 | 70 s, 1.4 GB |
 | FIM 2025 (on disk) | 14 | 2025-03-30 (before 06-15) | 15.4 % | 0.3 % | 4 | none |
 
-(2026 windows: `outputs/M1.8/run_summary.json`; costs are per window in a fresh process, so they vary between runs.
-Median counts and the FIM 2025 row are from the Step 0 probe.)
+(Acquisitions, dates, shares and median counts: `outputs/M1.8/window_candidates.csv`, also `window_table` in
+`run_summary.json`; FIM 2025 is the M1.6 composite on disk, not a candidate. Costs: `drape.candidates` in
+`run_summary.json`, per window in a fresh process, so they vary between runs.)
 
 The median scene date is taken over all acquisitions, including those with no clear pixel. Weighted by clear AOI
 observations it is 2026-07-22 for SWM 2026 (unweighted 2026-07-17), also after 06-15.

@@ -13,7 +13,9 @@ merged into (ADR 0006).
 
 ## Decision
 
-- `viewer/data/` is committed (3.86 MB; the whole `viewer/` is 3.89 MB; limit 100 MB).
+- `viewer/data/` is committed. `build()` records the sizes in `viewer_size` of `outputs/M1.8/run_summary.json`
+  (`data_bytes` 3866384, `viewer_bytes` 3890139 at this build; limit 100 MB) and the total of the data files other
+  than the manifest as `files_bytes` in `viewer/data/manifest.json` (3859073).
 - **Owner decision, 2026-12-22: skip GitHub Pages for now.** The publishing clause moved from M1.8 to M1.8b.
 - Planned for M1.8b, not written: a `pages.yml` workflow that runs on pushes to `task/M0.0-kit-setup` touching
   `viewer/**`, and on `workflow_dispatch`; it uploads the committed `viewer/` after checking the size and that
@@ -32,5 +34,5 @@ merged into (ADR 0006).
 ## Consequences
 
 - unpkg sees each visitor's IP address; it is the only third party.
-- A viewer rebuild adds binary files to the git history (about 4 MB each time the data changes).
+- A viewer rebuild adds the changed binary files to the git history (at most `files_bytes` each time).
 - Range requests on GitHub Pages are untested until the first deploy (M1.8b).

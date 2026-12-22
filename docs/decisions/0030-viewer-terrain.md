@@ -7,7 +7,8 @@
 ## Context
 
 The roadmap starts with the open Terrarium tiles on AWS and asks for an ADR on switching to GLO-30 tiles, so that the
-view matches the analysis DEM (ADR 0015). The AWS tiles are SRTM on land (February 2000 surface, "90 meters nominal
+view matches the analysis DEM (ADR 0015). The AWS tiles are SRTM on land (acquired circa 2000,
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md ; "90 meters nominal
 quality" per the joerd documentation), state no vertical datum for Terrarium, add a third-party request to every view
 and cannot be used in an offline test.
 
@@ -59,10 +60,12 @@ https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resource
 ## Consequences
 
 - The draped patches sit on the same surface that gave `slope_mean` and `elev_mean`.
-- It is a surface model (TanDEM-X, Dec 2010 to Jan 2015): canopy is included, and stands opened since can still look
-  raised. 12 kept patches are labelled 2005 to 2014, so were opened before or during the acquisitions (11 are labelled
-  2005-2011, one 2014); the surface there may show either state. The acquisition months are the science review's
-  figure: ADR 0015 records 2011-2015 and no page fetched by the implementer states the months. The count of 12 is the
-  same either way.
-- The terrain tiles (0.87 MB) are committed and must carry the Copernicus DEM notices (in the page and its README).
-- At 1920 x 1080 and 390 x 844 all 22 patches are in the first view.
+- It is a surface model: canopy is included, and stands opened since can still look raised. "Data were acquired by
+  the TanDEM-X mission between 2011 and 2015" (some gaps are filled from older elevation models):
+  https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM .
+  12 kept patches are labelled 2005 to 2015 (none is labelled 2015), so were opened before or during the acquisitions;
+  the surface there may show either state.
+- The terrain tiles (`files.terrain.bytes` in `viewer/data/manifest.json`, 869396 at this build) are committed and must carry the Copernicus DEM notices (in the page and its README).
+- First view (`tests/test_viewer_browser.py::test_patches_in_the_first_view`): at 1920 x 1080 all 22 patch centres are
+  in the canvas and all 22 patches are rendered; at 390 x 844 only 21 of the 22 centres are, so on a phone one patch
+  needs a pan or the patch list.
