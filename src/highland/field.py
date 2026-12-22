@@ -15,8 +15,10 @@ import pandas as pd
 import shapely
 from affine import Affine
 from numpy.typing import NDArray
+from scipy import ndimage
 
 from highland.aoi import AOI_CRS, WORK_CRS
+from highland.viewer import WEAK_PATCH_IDS
 
 # Eligible road and path values (ADR 0035; https://wiki.openstreetmap.org/wiki/Key:highway).
 ROAD_VALUES: tuple[str, ...] = (
@@ -39,6 +41,19 @@ ROAD_VALUES: tuple[str, ...] = (
 )
 PATH_VALUES: tuple[str, ...] = ("path", "footway", "bridleway", "steps", "cycleway")
 ELIGIBLE_HIGHWAY: tuple[str, ...] = ROAD_VALUES + PATH_VALUES
+
+# Design (ADR 0034). S1 is a census; the other sizes are the owner's approved defaults.
+STRATA: tuple[str, ...] = ("S1", "S2", "S3a", "S3b")
+STRATUM_LABELS: dict[str, str] = {
+    "S1": "kept patch",
+    "S2": "below-floor component",
+    "S3a": "buffer control",
+    "S3b": "interior control",
+}
+SAMPLE_SIZES: dict[str, int | None] = {"S1": None, "S2": 22, "S3a": 25, "S3b": 25}
+SEED = 20261222
+AOI_INSET_M = 15.0  # control centres lie at least half a cell inside the AOI (ADR 0034)
+TEA_NOTE_IDS: tuple[str, ...] = ("2024-r243c313",)  # ADR 0029: one-year dip, may be tea pruning
 
 
 # ---- access ----------------------------------------------------------------------------------
@@ -153,3 +168,148 @@ def access_profile(
     if length >= 1.0:
         slope = float(np.degrees(np.arctan(np.nanmax(np.abs(np.diff(z))) / (length / n))))
     return {"elev_diff_m": float(z[-1] - z[0]), "max_slope_deg": slope}
+
+
+# ---- design --------------------------------------------------------------------------------------
+
+
+def control_id(row: int, col: int) -> str:
+    """Return the id "ctl-r{row}c{col}" of a 30 m control cell (ADR 0017 grid indices)."""
+    return f"ctl-r{row:03d}c{col:03d}"
+
+
+def _cell_units(
+    cells: NDArray[np.bool_], transform: Affine, roads: gpd.GeoDataFrame, x_max: float
+) -> gpd.GeoDataFrame:
+    rows, cols = np.nonzero(cells)
+    x = transform.c + (cols + 0.5) * transform.a
+    y = transform.f + (rows + 0.5) * transform.e
+    dist = road_distance(gpd.GeoSeries(shapely.points(x, y), crs=WORK_CRS), roads)
+    keep = dist.road_dist_m.to_numpy() <= x_max
+    rows, cols, x, y = rows[keep], cols[keep], x[keep], y[keep]
+    half_x, half_y = abs(transform.a) / 2, abs(transform.e) / 2
+    out = pd.DataFrame(
+        {
+            "unit_id": [control_id(r, c) for r, c in zip(rows, cols, strict=True)],
+            "year": pd.array([pd.NA] * len(rows), dtype="Int16"),
+            "n_cells": 1,
+            "x": x,
+            "y": y,
+        }
+    )
+    out = out.join(dist[keep].reset_index(drop=True))
+    return gpd.GeoDataFrame(
+        out, geometry=shapely.box(x - half_x, y - half_y, x + half_x, y + half_y), crs=WORK_CRS
+    )
+
+
+def populations(
+    patches: gpd.GeoDataFrame,
+    detected: NDArray[np.bool_],
+    mask: NDArray[np.bool_],
+    transform: Affine,
+    aoi_utm: shapely.Geometry,
+    roads: gpd.GeoDataFrame,
+) -> tuple[dict[str, gpd.GeoDataFrame], float]:
+    """Return the four strata and the access cut-off X (m, the farthest kept target from a way).
+
+    `patches` holds every component in EPSG:32644 with unit_id, year, n_cells, kept, x, y (target,
+    m). `detected` and `mask` (forest at start) are (y, x) on the 30 m grid. S3a are non-detected
+    mask cells 8-adjacent to a detection, S3b the other non-detected mask cells; S2, S3a and S3b
+    are restricted to targets within X of a way.
+    """
+    units = patches.reset_index(drop=True)
+    target = gpd.GeoSeries(shapely.points(units.x, units.y), crs=WORK_CRS)
+    units = units.join(road_distance(target, roads))
+    kept = units.kept.astype(bool)
+    x_max = float(units.road_dist_m[kept].max())
+    ny, nx = mask.shape
+    rows, cols = np.indices((ny, nx))
+    pts = shapely.points(
+        transform.c + (cols + 0.5) * transform.a, transform.f + (rows + 0.5) * transform.e
+    )
+    inside = shapely.contains(aoi_utm, pts) & (
+        shapely.distance(aoi_utm.boundary, pts) >= AOI_INSET_M
+    )
+    ring = ndimage.binary_dilation(detected, structure=np.ones((3, 3), bool)) & ~detected
+    pool = mask & ~detected & inside
+    pops = {
+        "S1": units[kept],
+        "S2": units[~kept & (units.road_dist_m <= x_max)],
+        "S3a": _cell_units(pool & ring, transform, roads, x_max),
+        "S3b": _cell_units(pool & ~ring, transform, roads, x_max),
+    }
+    return pops, x_max
+
+
+def draw(pop: pd.DataFrame, n: int | None, seed: int | Sequence[int]) -> pd.DataFrame:
+    """Return a simple random sample of n units (None = census) with N, n, pi and visit_order.
+
+    Units are sorted by unit_id first, so the result depends only on the ids and the seed. The
+    visit order (1..n) is a random permutation: any completed prefix is itself a random sample.
+    """
+    big_n = len(pop)
+    size = big_n if n is None else n
+    if size > big_n:
+        raise ValueError(f"the frame holds {big_n} units, fewer than the planned {size}")
+    ordered = pop.sort_values("unit_id").reset_index(drop=True)
+    pick = np.random.default_rng(seed).permutation(big_n)[:size]
+    out = ordered.iloc[pick].copy()
+    out["frame_n"] = big_n
+    out["sample_n"] = size
+    out["pi"] = size / big_n if big_n else math.nan
+    out["visit_order"] = np.arange(1, size + 1)
+    return out.reset_index(drop=True)
+
+
+def draw_all(
+    pops: dict[str, gpd.GeoDataFrame],
+    sizes: dict[str, int | None] = SAMPLE_SIZES,
+    seed: int = SEED,
+) -> gpd.GeoDataFrame:
+    """Draw every stratum with its own stream of `seed`; return the sampled units (EPSG:32644)."""
+    parts = []
+    for k, name in enumerate(STRATA, start=1):
+        part = draw(pops[name], sizes[name], [seed, k])
+        part["stratum"] = name
+        parts.append(part)
+    out = pd.concat(parts, ignore_index=True)
+    ids = out.unit_id
+    if ids.duplicated().any():
+        raise RuntimeError("a unit was drawn twice: the strata are not disjoint")
+    out["weak"] = ids.isin(WEAK_PATCH_IDS)
+    return gpd.GeoDataFrame(out, geometry="geometry", crs=WORK_CRS)
+
+
+def target_points(units: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Return one EPSG:4326 point per sampled unit (the spot to walk to).
+
+    Columns: target_id, stratum, x, y (UTM m), lon, lat (deg), edge_margin_m (>= 0, distance to the
+    unit boundary), weak, year (label season-year, NA for controls), area_ha, visit_order and the
+    sampling fields.
+    """
+    pts = shapely.points(units.x.to_numpy(), units.y.to_numpy())
+    margin = shapely.distance(pts, shapely.boundary(np.asarray(units.geometry.values)))
+    geo = gpd.GeoSeries(pts, crs=WORK_CRS).to_crs(AOI_CRS)
+    out = pd.DataFrame(
+        {
+            "target_id": units.unit_id.to_numpy(),
+            "stratum": units.stratum.to_numpy(),
+            "visit_order": units.visit_order.to_numpy(),
+            "year": units.year.astype("Int16").array,
+            "n_cells": units.n_cells.astype(int).to_numpy(),
+            "area_ha": np.round(units.n_cells.to_numpy() * 0.09, 2),
+            "weak": units.weak.to_numpy(),
+            "x": np.round(units.x.to_numpy(), 1),
+            "y": np.round(units.y.to_numpy(), 1),
+            "lon": np.round(geo.x.to_numpy(), 6),
+            "lat": np.round(geo.y.to_numpy(), 6),
+            "edge_margin_m": np.round(margin, 1),
+            "road_dist_m": np.round(units.road_dist_m.to_numpy(), 1),
+            "road_highway": units.road_highway.to_numpy(),
+            "frame_n": units.frame_n.to_numpy(),
+            "sample_n": units.sample_n.to_numpy(),
+            "pi": units.pi.to_numpy(),
+        }
+    )
+    return gpd.GeoDataFrame(out, geometry=geo.to_numpy(), crs=AOI_CRS)
