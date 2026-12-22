@@ -1,7 +1,7 @@
 # 0031 — Viewer Sentinel-2 drape: window and stretch
 
-- **Status:** proposed. The owner chose SWM 2026 on 2026-12-22. The coded rule ("median scene date after the last
-  `low_by`") is the implementer's reading of the owner's amended rule and awaits the owner's confirmation at acceptance.
+- **Status:** accepted by the owner on 2026-12-22. The owner chose SWM 2026 and, at acceptance, confirmed the coded rule
+  ("median scene date after the last `low_by`") as the reading of the amended rule.
 - **Date:** 2026-12-22
 - **Task:** M1.8
 
