@@ -11,8 +11,9 @@ disturbance map (M1.9) and to train the class map (M2.3). **Every value is what 
    add `opened_years_ago` if you can estimate it.
 2. **Label the area, not the tree.** `class` is the dominant upper-canopy cover type of the homogeneous area around
    you, not the single tree you stand under. If the surroundings are mixed, say so with `secondary_class` and
-   `notes`, and where possible stand away from stand edges and roads. (Open decision: the minimum homogeneous area, in
-   pixels, is set in an ADR at M1.9/M2.3 with a source.)
+   `notes`, and where possible stand away from stand edges and roads. For the M1.9 trip the recommended area is the
+   30 m map cell: stand at least 15 m plus your reported GPS accuracy from any visible stand edge; "dominant" means the
+   largest share of the upper canopy, with no percentage threshold (ADR 0036, proposed; revisit at M2.3).
 3. Stand where you measure and wait for the GPS to settle. Points you place by hand on the map are allowed, but the
    form records them as `position_source = manual`.
 4. **Privacy:** do not record homes or people. Points on private land go in the `private` layer (see below), never in
@@ -41,13 +42,17 @@ Property names are the contract; the loader rejects anything marked "required" t
 | `opened` | text | yes | Value Map | `yes`, `no`, `unsure`: evidence of canopy removal at the point, of any age |
 | `opened_years_ago` | integer | no | Range >= 0 | your estimate in whole years; only allowed when `opened` is `yes` |
 | `patch_id` | text | no | Text | id of a mapped disturbance patch if you were visiting one (M1.7) |
+| `target_id` | text | no | Text | id of the M1.9 sample unit you were visiting (patch id, or `ctl-r...c...` for a control); copy it from the sheet |
+| `removal_type` | text | no | Value Map | `clearfell`, `partial` (thinning or selective felling), `burnt`, `landslide`, `other`, `unknown`; only when `opened` is `yes` |
+| `replanted` | text | no | Value Map | `yes`, `no`, `unsure`: new planting on the opened ground |
 | `canopy_open_pct` | integer | yes, unless `not_measured` | Range 0-100 | 0-100; **must be empty** when `openness_method` is `not_measured` |
 | `openness_method` | text | yes | Value Map, default `visual` | `visual`, `glama`, `not_measured` |
 | `photo_1`, `photo_2`, `photo_3` | text | no | Attachment, relative to project | `photos/<name>.jpg` (`.jpg`, `.jpeg`, `.png`), `/` separators, no `..` |
 | `gps_accuracy_m` | real | no | default `@position_horizontal_accuracy` | number >= 0 (metres) or empty |
 | `gps_time_utc` | text | no | default `@position_timestamp` | ISO 8601 date-time in UTC; empty for hand-placed points; a cross-check of the phone clock |
 | `position_source` | text | no | default `@position_source_name` | free text; `manual` means placed by hand |
-| `notes` | text | no | Text (multiline) | free text (put disturbance type here: felled, thinned, burnt, landslide) |
+| `position_averaged_count` | integer | no | default `@position_averaged_count` | number of fixes averaged (turn QField position averaging on) |
+| `notes` | text | no | Text (multiline) | free text (anything the other fields do not say) |
 
 Class names: `alstonia` is *Alstonia macrophylla*, an **invasive alien** in Sri Lanka that colonises opened pine
 stands. `turpentine` is *Syncarpia glomulifera*. `tea`, `grassland`, `settlement` and `other` are all "other" for the
@@ -70,10 +75,25 @@ Notes on the entries:
   accuracy by default and reported as separate counts (`highland.io.REFERENCE_CLASSES` is the class list without
   `unsure`).
 - **GPS accuracy:** recorded, never filtered here. Sensor accuracy can be optimistic under canopy and on steep slopes.
-  The accuracy cut-off and the policy for hand-placed points (`gps_accuracy_m` empty) are open decisions owned by M1.9.
+  For the M1.9 comparison a point counts for a unit only if it lies inside it, at least `gps_accuracy_m` from its
+  edge; hand-placed points are reported apart (ADR 0036, proposed).
 - **Photos:** QField's default picture folder and file name vary by version and device, so after the first point check
   that the exported `photo_1` value looks like `photos/....jpg`. Copy the picture files into `data/field/photos/`
   (git-ignored) if you want the loader's `photo_root` check.
+
+## M1.9 field-check trip
+
+`python -m highland.field_run` writes `outputs/M1.9/qfield/highland_field.gpkg` with the observation layers already
+set up (`observations`, and `observations_private` for private land) and a printable sheet
+(`outputs/M1.9/sheet/index.html`). Rules for counting a point (ADR 0036):
+
+- Stand **inside** the unit, at least your reported GPS accuracy from its edge, and at least 15 m plus that accuracy
+  from any visible stand edge. Judge the 30 m around you, not one tree; "dominant" means the largest share of the
+  upper canopy.
+- Turn on QField position averaging and wait for the accuracy to settle. Hand-placed points are not counted by default.
+- Set `visit_status` on the `targets` layer for every unit you tried or skipped (`visited`, `no_access`, `unsafe`,
+  `not_attempted`). Export that layer to `data/field/design/visits_<date>.geojson` (no private information in
+  `visit_note`).
 
 ## Export to GeoJSON
 
