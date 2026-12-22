@@ -1,15 +1,19 @@
 """Unit tests for highland.field on synthetic grids, lines and points (no network)."""
 
 import json
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import geopandas as gpd
 import numpy as np
+import pyogrio
 import pytest
 import shapely
 from affine import Affine
 
 from highland import field as F
+from highland import io as hio
 
 FIX = Path(__file__).parent / "fixtures" / "field_m19"
 X0, Y0 = 490000.0, 752000.0
@@ -154,3 +158,69 @@ def test_draw_is_reproducible_and_pi_is_n_over_N() -> None:
     assert sorted(s3a.visit_order) == [1, 2, 3, 4, 5]
     with pytest.raises(ValueError, match="fewer than the planned"):
         F.draw(pops["S1"], 99, 1)
+
+
+def _targets_layer() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
+        {"target_id": ["a"], "stratum": ["S1"], "visit_status": ["not_attempted"],
+         "visit_note": [""]},
+        geometry=[shapely.Point(80.9, 6.8)],
+        crs=4326,
+    )  # fmt: skip
+
+
+def test_bundle_layers_and_schema(tmp_path: Path) -> None:
+    path = F.write_qfield_bundle(tmp_path, {"targets": _targets_layer()})
+    names = {n for n, _ in pyogrio.list_layers(path)}
+    assert names == {"targets", "observations", "observations_private", "layer_styles"}
+    for layer in F.OBSERVATION_LAYERS:
+        info = pyogrio.read_info(path, layer=layer)
+        assert list(info["fields"]) == list(F.OBSERVATION_SCHEMA)
+        assert info["features"] == 0 and info["geometry_type"] == "Point"
+    loader_fields = hio._KNOWN_FIELDS - {"geometry"}
+    assert set(F.OBSERVATION_SCHEMA) == loader_fields
+
+
+def test_bundle_forms_name_real_fields(tmp_path: Path) -> None:
+    path = F.write_qfield_bundle(tmp_path, {"targets": _targets_layer()})
+    styles = pyogrio.read_dataframe(path, layer="layer_styles")
+    assert set(styles.f_table_name) == {"targets", *F.OBSERVATION_LAYERS}
+    for r in styles.itertuples():
+        fields = set(pyogrio.read_info(path, layer=r.f_table_name)["fields"])
+        root = ET.fromstring(r.styleQML)
+        assert {f.get("name") for f in root.find("fieldConfiguration")} <= fields
+    obs = ET.fromstring(styles.set_index("f_table_name").loc["observations", "styleQML"])
+    for field_el in obs.find("fieldConfiguration"):
+        if field_el.find("editWidget").get("type") == "ValueMap":
+            codes = [o.get("value") for o in field_el.iter("Option") if o.get("value")]
+            assert codes == list(F.VALUE_MAPS[field_el.get("name")])
+
+
+def test_bundle_refuses_to_overwrite_collected_points(tmp_path: Path) -> None:
+    path = F.write_qfield_bundle(tmp_path, {"targets": _targets_layer()})
+    one = F.empty_observations()
+    one.loc[0, "geometry"] = shapely.Point(80.9, 6.8)
+    pyogrio.write_dataframe(one.set_crs(4326, allow_override=True), path, layer="observations")
+    with pytest.raises(RuntimeError, match="collected points"):
+        F.write_qfield_bundle(tmp_path, {"targets": _targets_layer()})
+
+
+def test_template_references_bundle_layers(tmp_path: Path) -> None:
+    template = Path(__file__).parents[1] / "docs" / "field" / "qfield" / "highland_field.qgz"
+    if not template.exists():
+        pytest.skip("no QGIS template yet; the bundle ships the layer_styles forms (ADR 0037)")
+    with zipfile.ZipFile(template) as z:
+        qgs = next(n for n in z.namelist() if n.endswith(".qgs"))
+        root = ET.fromstring(z.read(qgs))
+    sources = [e.text or "" for e in root.iter("datasource") if F.GPKG_NAME in (e.text or "")]
+    layers = {s.split("layername=")[1].split("|")[0] for s in sources}
+    assert {"targets", *F.OBSERVATION_LAYERS} <= layers
+
+
+def test_basemap_rgb_marks_no_data() -> None:
+    rgb = np.full((3, 2, 2), 0.1, np.float32)
+    rgb[:, 0, 0] = np.nan
+    shade = np.array([[255.0, 255.0], [0.0, np.nan]])
+    img = F.basemap_rgb(rgb, 0.0, 0.2, shade)
+    assert img.dtype == np.uint8 and (img[:, 0, 0] == 0).all()
+    assert img[0, 0, 1] == 128 and img[0, 1, 0] == 76 and img[0, 1, 1] == 128

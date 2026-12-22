@@ -6,18 +6,28 @@ Metric work is in EPSG:32644 (metres); exports are EPSG:4326. Nothing here touch
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyogrio
 import shapely
 from affine import Affine
 from numpy.typing import NDArray
 from scipy import ndimage
 
 from highland.aoi import AOI_CRS, WORK_CRS
+from highland.io import (
+    FIELD_CLASSES,
+    OPENED_VALUES,
+    OPENNESS_METHODS,
+    REMOVAL_TYPES,
+    REPLANTED_VALUES,
+)
 from highland.viewer import WEAK_PATCH_IDS
 
 # Eligible road and path values (ADR 0035; https://wiki.openstreetmap.org/wiki/Key:highway).
@@ -313,3 +323,190 @@ def target_points(units: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         }
     )
     return gpd.GeoDataFrame(out, geometry=geo.to_numpy(), crs=AOI_CRS)
+
+
+# ---- QField bundle -------------------------------------------------------------------------------
+
+GPKG_NAME = "highland_field.gpkg"
+VISIT_STATUSES: tuple[str, ...] = ("visited", "no_access", "unsafe", "not_attempted")
+OBSERVATION_LAYERS: tuple[str, ...] = ("observations", "observations_private")
+# name -> pandas dtype of the observation layers: ADR 0008 D3-D6 plus D7 of the M1.9 plan
+OBSERVATION_SCHEMA: dict[str, str] = {
+    "point_id": "object",
+    "observed_at": "object",
+    "observer": "object",
+    "class": "object",
+    "secondary_class": "object",
+    "opened": "object",
+    "opened_years_ago": "Int32",
+    "patch_id": "object",
+    "target_id": "object",
+    "removal_type": "object",
+    "replanted": "object",
+    "canopy_open_pct": "Int32",
+    "openness_method": "object",
+    "photo_1": "object",
+    "photo_2": "object",
+    "photo_3": "object",
+    "gps_accuracy_m": "float64",
+    "gps_time_utc": "object",
+    "position_source": "object",
+    "position_averaged_count": "Int32",
+    "notes": "object",
+}
+VALUE_MAPS: dict[str, tuple[str, ...]] = {
+    "class": FIELD_CLASSES,
+    "secondary_class": tuple(c for c in FIELD_CLASSES if c != "unsure"),
+    "opened": OPENED_VALUES,
+    "openness_method": OPENNESS_METHODS,
+    "removal_type": REMOVAL_TYPES,
+    "replanted": REPLANTED_VALUES,
+}
+# QGIS expressions of docs/field/form.md, applied when a point is created (never on update)
+DEFAULTS: dict[str, str] = {
+    "point_id": "uuid('WithoutBraces')",
+    "observed_at": ("replace(format_date(now(), 'yyyy-MM-dd HH:mm:ss'), ' ', 'T') || '+05:30'"),
+    "observer": "@cloud_username",
+    "openness_method": "'visual'",
+    "gps_accuracy_m": "@position_horizontal_accuracy",
+    "gps_time_utc": "@position_timestamp",
+    "position_source": "@position_source_name",
+    "position_averaged_count": "@position_averaged_count",
+}
+RANGES: dict[str, tuple[int, int]] = {
+    "opened_years_ago": (0, 200),
+    "canopy_open_pct": (0, 100),
+}
+TARGET_EDITABLE: tuple[str, ...] = ("visit_status", "visit_note")
+
+
+def empty_observations() -> gpd.GeoDataFrame:
+    """Return an empty EPSG:4326 point layer with the observation fields."""
+    data = {k: pd.Series([], dtype=t) for k, t in OBSERVATION_SCHEMA.items()}
+    return gpd.GeoDataFrame(data, geometry=gpd.GeoSeries([], crs=AOI_CRS), crs=AOI_CRS)
+
+
+def _option(parent: ET.Element, name: str, value: str, kind: str = "QString") -> None:
+    ET.SubElement(parent, "Option", name=name, type=kind, value=value)
+
+
+def qml_form(
+    fields: Sequence[str],
+    value_maps: Mapping[str, Sequence[str]],
+    defaults: Mapping[str, str] | None = None,
+    editable: Sequence[str] | None = None,
+) -> str:
+    """Return a QGIS QML (forms and fields only) for one layer; `editable` None = all fields."""
+    root = ET.Element("qgis", version="3.34", styleCategories="Fields|Forms")
+    conf = ET.SubElement(root, "fieldConfiguration")
+    for name in fields:
+        field_el = ET.SubElement(conf, "field", name=name)
+        if name in value_maps:
+            kind = "ValueMap"
+        elif name in RANGES:
+            kind = "Range"
+        elif name.startswith("photo_"):
+            kind = "ExternalResource"
+        else:
+            kind = "TextEdit"
+        widget = ET.SubElement(field_el, "editWidget", type=kind)
+        opts = ET.SubElement(ET.SubElement(widget, "config"), "Option", type="Map")
+        if kind == "ValueMap":
+            codes = ET.SubElement(opts, "Option", name="map", type="List")
+            for code in value_maps[name]:
+                _option(ET.SubElement(codes, "Option", type="Map"), code, code)
+        elif kind == "Range":
+            _option(opts, "Min", str(RANGES[name][0]), "int")
+            _option(opts, "Max", str(RANGES[name][1]), "int")
+            _option(opts, "Step", "1", "int")
+        elif kind == "ExternalResource":
+            _option(opts, "DocumentViewer", "1", "int")
+            _option(opts, "RelativeStorage", "1", "int")
+            _option(opts, "FileWidget", "true", "bool")
+            _option(opts, "StorageMode", "0", "int")
+        elif name == "notes":
+            _option(opts, "IsMultiline", "true", "bool")
+    if defaults:
+        el = ET.SubElement(root, "defaults")
+        for name in fields:
+            if name in defaults:
+                ET.SubElement(
+                    el, "default", field=name, expression=defaults[name], applyOnUpdate="0"
+                )
+    if editable is not None:
+        el = ET.SubElement(root, "editable")
+        for name in fields:
+            ET.SubElement(el, "field", name=name, editable="1" if name in editable else "0")
+    return ET.tostring(root, encoding="unicode")
+
+
+def layer_styles(target_fields: Sequence[str]) -> pd.DataFrame:
+    """Return the GeoPackage `layer_styles` rows holding the default forms (QGIS convention)."""
+    forms = {
+        name: qml_form(list(OBSERVATION_SCHEMA), VALUE_MAPS, DEFAULTS)
+        for name in OBSERVATION_LAYERS
+    }
+    forms["targets"] = qml_form(
+        target_fields, {"visit_status": VISIT_STATUSES}, editable=TARGET_EDITABLE
+    )
+    rows = [
+        {
+            "f_table_catalog": "",
+            "f_table_schema": "",
+            "f_table_name": name,
+            "f_geometry_column": "geom",
+            "styleName": "highland_form",
+            "styleQML": qml,
+            "styleSLD": "",
+            "useAsDefault": True,
+            "description": "M1.9 field form (docs/field/form.md)",
+            "owner": "",
+            "ui": "",
+        }
+        for name, qml in forms.items()
+    ]
+    return pd.DataFrame(rows)
+
+
+def write_qfield_bundle(dest: Path, layers: Mapping[str, gpd.GeoDataFrame]) -> Path:
+    """Write one GeoPackage (EPSG:4326, deg): `layers`, two empty observation layers, forms.
+
+    `layers` must include "targets" with visit_status and visit_note columns. The file is rebuilt
+    from scratch, so do not point `dest` at a copy holding collected points.
+    """
+    dest = Path(dest)
+    path = dest / GPKG_NAME
+    if path.exists():
+        for name in OBSERVATION_LAYERS:
+            if pyogrio.read_info(path, layer=name)["features"] > 0:
+                raise RuntimeError(f"{path} holds collected points; move it away first")
+    dest.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    everything = dict(layers) | {name: empty_observations() for name in OBSERVATION_LAYERS}
+    for name, gdf in everything.items():
+        kwargs = {"geometry_type": "Point"} if name in OBSERVATION_LAYERS else {}
+        if name in ("patches", "below_floor_sampled"):
+            kwargs = {"geometry_type": "Unknown"}  # Polygon and MultiPolygon together
+        pyogrio.write_dataframe(gdf.to_crs(AOI_CRS), path, layer=name, driver="GPKG", **kwargs)
+    pyogrio.write_dataframe(
+        layer_styles([c for c in layers["targets"].columns if c != "geometry"]),
+        path,
+        layer="layer_styles",
+        driver="GPKG",
+    )
+    return path
+
+
+def basemap_rgb(
+    rgb: NDArray[np.floating], lo: float, hi: float, shade: NDArray[np.floating]
+) -> NDArray[np.uint8]:
+    """Return (3, y, x) uint8 from (3, y, x) reflectance stretched lo..hi, shaded by hillshade.
+
+    `shade` is (y, x) 0-255 (NaN = none, left unshaded). Brightness is multiplied by
+    0.6 + 0.4 x shade / 255 (display only); 0 marks pixels with no clear observation.
+    """
+    ok = np.isfinite(rgb).all(axis=0)
+    scaled = np.clip((np.nan_to_num(rgb, nan=lo) - lo) / max(hi - lo, 1e-9), 0, 1)
+    factor = np.where(np.isfinite(shade), 0.6 + 0.4 * np.nan_to_num(shade) / 255.0, 1.0)
+    img = np.clip(np.rint(scaled * factor * 255), 1, 255).astype(np.uint8)
+    return img * ok
