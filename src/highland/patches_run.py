@@ -644,11 +644,11 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
   that illumination has no effect; `d_cos_i` is the informative term (ADR 0022).
 - **2026 patches have no following year pair**, so no mirror rise is possible and the test is
   anti-conservative for them (ADR 0025).
-- **Slope** comes from a surface model (GLO-30 DSM): a canopy step at a clearing edge inflates it.
+- **Slope** comes from a surface model (GLO-30 DSM): a canopy step at a clearing edge can inflate it.
   `slope_core` uses interior cells only and is empty where a patch has none. Edge cells average
   {edge:.1f} and core cells {core:.1f} degrees over the kept patches; per patch `slope_mean - slope_core`
   runs {dmin:.1f} to {dmax:.1f} degrees. No ground-slope claim.
-- **Area** is n_cells x 0.09 ha. Patches touching the AOI edge (`at_aoi_edge`) or the forest mask are lower bounds.
+- **Area** is n_cells x 0.09 ha. Patches touching the AOI edge (`at_aoi_edge`) or the forest mask (`at_mask_edge`) are lower bounds.
 - `sh_above_lvl_*` means NBR is back above the detection level (as low as {lvl_min:.2f} NBR; **not
   evidence of vegetation**). No patch is classified as burned (ADR 0029).
 - **Map colours:** viridis cannot separate adjacent years; read the year from the attribute or the
