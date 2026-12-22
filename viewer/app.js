@@ -82,7 +82,7 @@ function style(manifest) {
       }),
       vector("below-floor-line", "line", "below_floor",
         { "line-color": "#d0d0d0", "line-width": 1.5 }, { layout: { visibility: "none" } }),
-      vector("patches-fill", "fill", "patches", { "fill-color": colour, "fill-opacity": 0.8 }),
+      vector("patches-fill", "fill", "patches", { "fill-color": colour, "fill-opacity": 0.45 }),
       vector("patches-line", "line", "patches",
         { "line-color": "#000000", "line-width": 1.5 }, { filter: ["!", weak] }),
       vector("patches-weak", "line", "patches",
@@ -130,12 +130,15 @@ export async function start(maplibregl, pmtiles) {
     return;
   }
 
+  document.title = manifest.title;
+  $("title").textContent = manifest.title;
   $("footer").textContent = manifest.footer;
   for (const text of manifest.about) $("about").append(el("p", text));
 
   const protocol = new pmtiles.Protocol();
   maplibregl.addProtocol("pmtiles", protocol.tile);
-  const [west, south, east, north] = manifest.bounds;
+  // the camera may go out to the edge of the grey mask; the first view fits the AOI
+  const [west, south, east, north] = manifest.max_bounds;
   const map = new maplibregl.Map({
     container: "map",
     style: style(manifest),
@@ -149,7 +152,8 @@ export async function start(maplibregl, pmtiles) {
     },
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-  map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+  // a scale bar is only true without perspective: shown in the 2D top-down view alone
+  const scaleBar = new maplibregl.ScaleControl();
   window.highland = { map, ready: false };
 
   // ---- view -----------------------------------------------------------------------------------
@@ -181,9 +185,11 @@ export async function start(maplibregl, pmtiles) {
     $("top-down").setAttribute("aria-pressed", String(flat));
     applyTerrain();
     if (flat) {
+      map.addControl(scaleBar, "bottom-left");
       map.dragRotate.disable();
       map.touchPitch.disable();
     } else {
+      map.removeControl(scaleBar);
       map.dragRotate.enable();
       map.touchPitch.enable();
     }
@@ -253,7 +259,10 @@ export async function start(maplibregl, pmtiles) {
     const cell = el("td");
     cell.append(button);
     if (patch.weak) cell.append(el("span", " (check)", { class: "weak" }));
-    row.append(el("td", String(patch.year)), cell, el("td", num(patch.area_ha, 2)));
+    const lower = patch.at_aoi_edge || patch.at_mask_edge;
+    const area = el("td", `${lower ? "≥ " : ""}${num(patch.area_ha, 2)}`);
+    if (lower) area.title = "Lower bound: touches the AOI or forest-mask edge";
+    row.append(el("td", String(patch.year)), cell, area);
     rows.set(patch.patch_id, row);
     $("patch-list").tBodies[0].append(row);
   }
@@ -275,21 +284,21 @@ export async function start(maplibregl, pmtiles) {
     const low = Number(from.value);
     const high = Number(to.value);
     const could = document.querySelector("input[name=mode]:checked").value === "could";
-    const inRange = (yearFrom, year) => (could
-      ? yearFrom <= high && year >= low
-      : year >= low && year <= high);
-    const expression = (yearFrom) => (could
-      ? ["all", ["<=", yearFrom, high], [">=", ["get", "year"], low]]
-      : ["all", [">=", ["get", "year"], low], ["<=", ["get", "year"], high]]);
-    const patchFilter = expression(["get", "year_from"]);
+    // "could": the event lies in year_from..year_to; "label": the label year is year_to
+    const inRange = (p) => (could
+      ? p.year_from <= high && p.year_to >= low
+      : p.year_to >= low && p.year_to <= high);
+    const patchFilter = could
+      ? ["all", ["<=", ["get", "year_from"], high], [">=", ["get", "year_to"], low]]
+      : ["all", [">=", ["get", "year_to"], low], ["<=", ["get", "year_to"], high]];
     const weak = ["in", ["get", "patch_id"], ["literal", manifest.weak_patch_ids]];
     map.setFilter("patches-fill", patchFilter);
     map.setFilter("patches-line", ["all", patchFilter, ["!", weak]]);
     map.setFilter("patches-weak", ["all", patchFilter, weak]);
-    map.setFilter("below-floor-line", expression(["-", ["get", "year"], 1]));
+    map.setFilter("below-floor-line", patchFilter);
     let shown = 0;
     for (const patch of patches) {
-      const keep = inRange(patch.year_from, patch.year);
+      const keep = inRange(patch);
       rows.get(patch.patch_id).hidden = !keep;
       if (keep) shown += 1;
     }
@@ -312,6 +321,11 @@ export async function start(maplibregl, pmtiles) {
   }
 
   map.once("load", () => {
+    // on narrow screens start with the licence text folded behind its "i" button
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      map.getContainer().querySelector(".maplibregl-ctrl-attrib")
+        ?.classList.remove("maplibregl-compact-show");
+    }
     applyTerrain();
     applyYears();
     map.once("idle", () => { window.highland.ready = true; });

@@ -9,6 +9,7 @@ browser test). 3D is for viewing only: every number shown comes from the 2D outp
 from __future__ import annotations
 
 import argparse
+import calendar
 import hashlib
 import json
 import logging
@@ -35,6 +36,7 @@ from rasterio.warp import transform_bounds
 
 from highland import patches as P
 from highland import tiles as T
+from highland.composites import SEASONS
 from highland.disturbance_run import YEARS
 
 log = logging.getLogger(__name__)
@@ -54,6 +56,8 @@ VENDOR: dict[str, str] = {
 MIN_ZOOM = 10
 S2_RES_M = 10.0
 DEM_RES_M = 30.0
+DEM_ACQUIRED = "Dec 2010 to Jan 2015"  # TanDEM-X epoch of GLO-30 (ADR 0030)
+DEM_LAST_FULL_LABEL = 2014  # last season-year wholly before the end of the acquisitions
 MIN_CELLS = 13  # ADR 0028; the ADR 0029 weak list is valid only for this floor
 WEAK_PATCH_IDS = ("2019-r009c110", "2026-r256c262", "2005-r327c126")  # ADR 0029
 STRETCH_PERCENTILES = (2.0, 98.0)  # display convention (ADR 0031)
@@ -87,6 +91,7 @@ INDEX_FIELDS = (
     "lat",
 )
 
+TITLE = "Highland Canopy: severe NBR drops (stand-replacing or burn-type), Bandarawela–Haputale"
 FOOTER = (
     "3D is for viewing, not measuring. Every number comes from the 2D outputs (outputs/M1.7). "
     "Terrain: Copernicus GLO-30 DSM (canopy included)."
@@ -215,7 +220,7 @@ def below_floor(
     gdf = gdf.merge(drop[["pid", "year", "n_cells"]], on="pid", validate="1:1")
     if len(gdf) != len(drop) or int(gdf.n_cells.sum()) != int(drop.n_cells.sum()):
         raise RuntimeError("below-floor geometry count differs from patches.csv")
-    return gdf
+    return gdf.assign(year_from=gdf.year - 1, year_to=gdf.year)
 
 
 def dem_outside(shape: tuple[int, int], transform: Affine, crs: str) -> gpd.GeoDataFrame:
@@ -237,6 +242,22 @@ def dem_outside(shape: tuple[int, int], transform: Affine, crs: str) -> gpd.GeoD
         max(b[3] for b in boxes),
     )
     return gpd.GeoDataFrame({"name": ["outside DEM"]}, geometry=[outer.difference(inner)], crs=4326)
+
+
+def image_date_note(drape: dict[str, Any], low_by: Sequence[str]) -> str:
+    """Return the legend line dating the drape against the patches' `low_by` dates (ISO)."""
+    months = SEASONS[drape["season"]]
+    when = (
+        f"{calendar.month_abbr[months[0]]}–{calendar.month_abbr[months[-1]]} {drape['season_year']}"
+    )
+    inside = sum(d >= drape["first_date"] for d in low_by)
+    after = "after every event"
+    if inside:
+        after = f"after the events, except {inside} openings first seen during these months"
+    return (
+        f"Image is {when}, {after}; earlier openings may have regrown or been replanted, "
+        "so a green patch is not evidence the detection is wrong."
+    )
 
 
 def patch_index(patches: gpd.GeoDataFrame) -> list[dict[str, Any]]:
@@ -345,12 +366,13 @@ def build(
     )  # fmt: skip
 
     cols = ["patch_id", "pid", "year", "year_from", "year_to", "geometry"]
+    outside = dem_outside(dem.shape, dtr, dcrs)
     T.write_vector_pmtiles(
         {
             "patches": patches[cols],
-            "below_floor": small[["pid", "year", "n_cells", "geometry"]],
+            "below_floor": small[["pid", "year", "year_from", "year_to", "n_cells", "geometry"]],
             "aoi": aoi[["geometry"]].assign(name="AOI"),
-            "dem_outside": dem_outside(dem.shape, dtr, dcrs),
+            "dem_outside": outside,
         },
         dest / "vectors.pmtiles",
         MIN_ZOOM,
@@ -368,13 +390,15 @@ def build(
         return {"file": name, "bytes": p.stat().st_size, "sha256": _sha(p), **kw}
 
     share2 = drape["share_le2_obs"]
+    n_old = sum(r["year"] <= DEM_LAST_FULL_LABEL for r in index)
     manifest = {
         "schema": SCHEMA,
-        "title": "Highland Canopy: severe canopy openings, Bandarawela-Haputale",
+        "title": TITLE,
         "footer": FOOTER,
         "default_exaggeration": EXAGGERATION_OPTIONS[0],
         "exaggeration_options": list(EXAGGERATION_OPTIONS),
         "bounds": [round(v, 6) for v in tbounds],
+        "max_bounds": [round(float(v), 6) for v in outside.total_bounds],
         "aoi_bounds": [round(float(v), 6) for v in aoi.to_crs(4326).total_bounds],
         "years": {
             "first": first,
@@ -436,6 +460,7 @@ def build(
             "s2": {
                 "title": f"Sentinel-2 true colour, {drape['season']} {drape['season_year']}",
                 "notes": [
+                    image_date_note(drape, patches.low_by.astype(str).tolist()),
                     f"Median of {drape['n_acquisitions']} dates, {drape['first_date']} to {drape['last_date']}: it mixes months of vegetation change.",
                     f"Display stretch {lo:.3f} to {hi:.3f} reflectance, the same for red, green and blue.",
                     f"Transparent: no clear observation. {share2:.2%} of AOI pixels have 2 or fewer.",
@@ -445,7 +470,9 @@ def build(
                 "title": "Hillshade",
                 "notes": [
                     f"Light from {HILLSHADE['direction_deg']} degrees, {HILLSHADE['altitude_deg']} degrees high; not the sun of any image date.",
-                    "Surface model of 2011-2015: canopy is included, so stands opened since can still look raised.",
+                    "Grey surround: outside the elevation data. Heights are metres above EGM2008.",
+                    f"Surface model (TanDEM-X, {DEM_ACQUIRED}): canopy is included, so stands opened since can still look raised.",
+                    f"{n_old} patches labelled {first} to {DEM_LAST_FULL_LABEL} were opened before or during those acquisitions.",
                 ],
             },
             "patches": {
@@ -454,7 +481,7 @@ def build(
                     "The event is in the label year or the year before.",
                     "Neighbouring years look alike: read the year in the popup or the list.",
                     "Dashed outline: weakly supported, check before relying on it (ADR 0029).",
-                    "Severe openings only; thinning is not mapped.",
+                    "Severe NBR drops only (stand-replacing or burn-type); thinning is not mapped.",
                 ],
             },
             "below_floor": {

@@ -4,6 +4,8 @@ A MapLibre GL JS page showing the M1.7 patches over Copernicus GLO-30 terrain an
 true-colour image. **3D is for viewing, never for measuring**: every number comes from the 2D
 outputs (`outputs/M1.7`). Vertical exaggeration is 1x unless changed, and is always shown.
 
+**The viewer is not yet deployed.** Run it locally with `serve` (below).
+
 ## Regenerate `data/`
 
 `data/` is written only by `highland.viewer.build()`. Never edit it by hand.
@@ -11,6 +13,7 @@ outputs (`outputs/M1.7`). Vertical exaggeration is 1x unless changed, and is alw
 ```
 python -m highland.viewer_run      # network: DEM and Sentinel-2 drape into outputs/M1.8/
 python -m highland.viewer build    # offline: outputs/M1.6, M1.7, M1.8 -> viewer/data/
+python -m highland.viewer_checks   # offline: tile checks into outputs/M1.8/
 python -m highland.viewer serve    # http://127.0.0.1:8000/
 ```
 
@@ -43,7 +46,7 @@ shell executable.
 
 ## Publishing
 
-GitHub Pages publishing (ADR 0033) is **not set up yet**: the workflow still has to be written.
+Not deployed: GitHub Pages publishing is deferred (roadmap M1.8b, ADR 0033).
 
 ## Third parties, licences and privacy
 

@@ -20,6 +20,7 @@ header {
 }
 
 h1 { font-size: 1rem; margin: 0; }
+header button { flex-shrink: 0; }
 h2 { font-size: 0.95rem; margin: 0.9rem 0 0.4rem; }
 h3 { font-size: 0.95rem; margin: 0 0 0.3rem; }
 
@@ -99,7 +100,8 @@ fieldset { margin: 0.3rem 0; padding: 0.2rem 0.5rem; border: 1px solid #ccc; }
 .key { display: inline-block; width: 3rem; height: 0.8rem; }
 .key-s2 { background: linear-gradient(90deg, #1d3b1d, #5d7d3d, #c9b98a); }
 .key-hillshade { background: linear-gradient(90deg, #222, #eee); border: 1px solid #555; }
-.key-below_floor { border-top: 3px solid #bbb; height: 0; }
+/* same colour as the map line, on a dark ground so that it can be seen */
+.key-below_floor { background: linear-gradient(#444 35%, #d0d0d0 35%, #d0d0d0 65%, #444 65%); }
 .key-aoi { border-top: 3px dashed #cc79a7; height: 0; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }

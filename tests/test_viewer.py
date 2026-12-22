@@ -41,6 +41,7 @@ def _tree(root, min_cells=13, ids=V.WEAK_PATCH_IDS):
     kept = kept.merge(table, on="pid")
     kept["patch_id"] = list(ids)
     kept["year_from"], kept["year_to"] = kept.year - 1, kept.year
+    kept["low_by"] = ["2005-03-01", "2019-05-11", "2026-05-30"]
     for k in V.INDEX_FIELDS:
         if k not in kept:
             kept[k] = 0.5
@@ -104,6 +105,14 @@ def test_build_writes_every_file_and_a_consistent_manifest(built):
     assert all(p["weak"] for p in index)
     assert None in [p["slope_mean"] for p in index]  # NaN is written as null
     assert "timestamp" not in json.dumps(m)
+    assert m["title"] == V.TITLE
+    assert "except 1 openings" in m["legends"]["s2"]["notes"][0]
+    assert any(
+        n.startswith("1 patches labelled 2005 to 2014") for n in m["legends"]["hillshade"]["notes"]
+    )
+    west, south, east, north = m["max_bounds"]
+    assert west < m["bounds"][0] and north > m["bounds"][3]
+    assert east > m["bounds"][2] and south < m["bounds"][1]
 
 
 def test_two_builds_are_byte_identical(built, tmp_path):
@@ -213,6 +222,12 @@ def test_index_html_requests_only_the_pinned_cdn_files():
     # the worker is requested by maplibre-gl.mjs itself
     assert urls == {u for u in V.VENDOR if not u.endswith("maplibre-gl-worker.mjs")}
     assert "https://" not in (VIEWER / "app.js").read_text()
+    assert f"<title>{V.TITLE}</title>" in html and f'<h1 id="title">{V.TITLE}</h1>' in html
+
+
+def test_image_date_note_without_openings_inside_the_window():
+    drape = {"season": "SWM", "season_year": 2026, "first_date": "2026-05-01"}
+    assert "May–Sep 2026, after every event;" in V.image_date_note(drape, ["2025-01-01"])
 
 
 def test_committed_viewer_data_matches_its_manifest_and_size_limit():
@@ -224,3 +239,25 @@ def test_committed_viewer_data_matches_its_manifest_and_size_limit():
     assert urls == V.VENDOR
     assert manifest["footer"] in (VIEWER / "index.html").read_text()
     V.check_size(VIEWER)
+
+
+def test_tile_checks_on_a_synthetic_build(built):
+    import rasterio
+
+    from highland import viewer_checks as K
+    from highland.inventory import aoi_inside_mask
+
+    root, dest, _ = built
+    with rasterio.open(root / "M1.8" / "dem_glo30_buffered.tif") as src:
+        dem, tr = src.read(1), src.transform
+    table = K.terrain_check(dem, tr, CRS, dest / "terrain.pmtiles")
+    assert table.zoom.tolist() == [10, 11, 12, 13]
+    assert (table.max_abs_vs_build_renderer_m <= 1 / 512 + 1e-3).all()
+    with rasterio.open(root / "M1.8" / "s2" / "s2_2026_SWM_reflectance.tif") as src:
+        rgb, str_ = src.read(), src.transform
+    with rasterio.open(root / "M1.8" / "s2" / "s2_2026_SWM_obs.tif") as src:
+        n_obs = src.read(1)
+    inside = aoi_inside_mask(_aoi(), V._geobox(n_obs.shape, str_, CRS))
+    lo, hi = V.stretch_limits(rgb, inside & (n_obs >= V.STRETCH_MIN_OBS))
+    s2 = K.drape_check(rgb, str_, CRS, lo, hi, dest / "s2_truecolour.pmtiles")
+    assert (s2.max_abs_vs_fresh_render_dn == 0).all()

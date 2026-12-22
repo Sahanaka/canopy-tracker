@@ -124,6 +124,9 @@ def test_page_loads_with_footer_and_default_exaggeration(viewer_page):
     page = viewer_page
     manifest = _data("manifest.json")
     assert page.inner_text("#footer") == manifest["footer"]
+    assert page.inner_text("h1") == manifest["title"] == page.title()
+    bounds = page.evaluate("highland.map.getMaxBounds().toArray().flat()")
+    assert bounds == pytest.approx(manifest["max_bounds"])
     assert page.is_visible("#footer")
     assert page.is_visible("#exaggeration-text")
     assert page.inner_text("#exaggeration-text") == "Vertical exaggeration: 1×"
@@ -218,9 +221,29 @@ def test_weak_patch_from_the_list_and_top_down_view(viewer_page):
     page.get_by_role("button", name=weak["patch_id"]).click()
     assert "Weakly supported" in page.locator(".maplibregl-popup-content").inner_text()
 
+    scale = page.locator(".maplibregl-ctrl-scale")
+    assert scale.count() == 0  # no scale bar in the perspective view
     page.get_by_role("button", name="2D top-down").click()
     _settle(page)
+    assert scale.is_visible()
     assert page.evaluate("highland.map.getTerrain()") is None
     assert page.evaluate("highland.map.getPitch()") == 0
     assert "2D top-down" in page.inner_text("#exaggeration-text")
-    _shot(page, "m18_top_down_weak")
+    page.locator(".maplibregl-popup-close-button").click()
+    _shot(page, "m18_top_down_scale")
+    page.get_by_role("button", name="2D top-down").click()
+    assert scale.count() == 0
+    assert page.evaluate("highland.map.getTerrain().exaggeration") == 1
+
+
+def test_narrow_screen_starts_with_the_attribution_folded(viewer_page):
+    page = viewer_page
+    inner = page.locator(".maplibregl-ctrl-attrib-inner")
+    assert inner.is_visible()  # wide screen: shown
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    _ready(page)
+    assert not inner.is_visible()
+    _shot(page, "m18_phone")
+    page.locator(".maplibregl-ctrl-attrib-button").click()
+    assert "Copernicus" in inner.inner_text()

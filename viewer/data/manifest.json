@@ -82,7 +82,7 @@
    "type": "raster-dem"
   },
   "vectors": {
-   "bytes": 36325,
+   "bytes": 37772,
    "file": "vectors.pmtiles",
    "format": "mvt",
    "layers": [
@@ -93,7 +93,7 @@
    ],
    "maxzoom": 14,
    "minzoom": 10,
-   "sha256": "c6e7294c66e9984f49ceb4c8834f87e0cef16df36d48369fa0ec8e8bb526de9d",
+   "sha256": "927ccbd660b74ad04d55b1d5b66b16c65a97f72f69684ba7192a512c0b18fe0f",
    "type": "vector"
   }
  },
@@ -120,7 +120,9 @@
   "hillshade": {
    "notes": [
     "Light from 315 degrees, 45 degrees high; not the sun of any image date.",
-    "Surface model of 2011-2015: canopy is included, so stands opened since can still look raised."
+    "Grey surround: outside the elevation data. Heights are metres above EGM2008.",
+    "Surface model (TanDEM-X, Dec 2010 to Jan 2015): canopy is included, so stands opened since can still look raised.",
+    "12 patches labelled 2005 to 2014 were opened before or during those acquisitions."
    ],
    "title": "Hillshade"
   },
@@ -129,12 +131,13 @@
     "The event is in the label year or the year before.",
     "Neighbouring years look alike: read the year in the popup or the list.",
     "Dashed outline: weakly supported, check before relying on it (ADR 0029).",
-    "Severe openings only; thinning is not mapped."
+    "Severe NBR drops only (stand-replacing or burn-type); thinning is not mapped."
    ],
    "title": "Patches of 13 cells or more, by season-year label"
   },
   "s2": {
    "notes": [
+    "Image is May–Sep 2026, after the events, except 2 openings first seen during these months; earlier openings may have regrown or been replanted, so a green patch is not evidence the detection is wrong.",
     "Median of 38 dates, 2026-05-01 to 2026-09-28: it mixes months of vegetation change.",
     "Display stretch 0.019 to 0.135 reflectance, the same for red, green and blue.",
     "Transparent: no clear observation. 0.02% of AOI pixels have 2 or fewer."
@@ -172,6 +175,12 @@
    "version": "4.5.0"
   }
  ],
+ "max_bounds": [
+  80.859375,
+  6.664608,
+  81.210937,
+  7.013668
+ ],
  "min_cells": 13,
  "n_patches": 22,
  "schema": 1,
@@ -184,7 +193,7 @@
   "M1.8/s2/s2_2026_SWM_obs.tif": "8962211eed75ddbb220a56f18d5e7affe35d2709414fbb505befb38b4727f41b",
   "M1.8/s2/s2_2026_SWM_reflectance.tif": "ef4a904a879d8896187b8358cc2f44d8b6daf6a7ce3eff3e54d4839c64ea009d"
  },
- "title": "Highland Canopy: severe canopy openings, Bandarawela-Haputale",
+ "title": "Highland Canopy: severe NBR drops (stand-replacing or burn-type), Bandarawela–Haputale",
  "weak_patch_ids": [
   "2019-r009c110",
   "2026-r256c262",
