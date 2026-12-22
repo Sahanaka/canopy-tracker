@@ -375,6 +375,7 @@ OBSERVATION_SCHEMA: dict[str, str] = {
     "replanted": "object",
     "inside_outline": "object",
     "opening_nearby": "object",
+    "observer_blind": "object",
     "canopy_open_pct": "Int32",
     "openness_method": "object",
     "photo_1": "object",
@@ -395,6 +396,7 @@ VALUE_MAPS: dict[str, tuple[str, ...]] = {
     "replanted": REPLANTED_VALUES,
     "inside_outline": YES_NO_VALUES,
     "opening_nearby": YES_NO_VALUES,
+    "observer_blind": YES_NO_VALUES,
 }
 # QGIS expressions of docs/field/form.md, applied when a point is created (never on update)
 DEFAULTS: dict[str, str] = {
@@ -417,6 +419,7 @@ ALIASES: dict[str, str] = {
     "target_id": "unit id from the sheet (U..)",
     "inside_outline": "inside the outline in QField?",
     "opening_nearby": "opening within 30 m but outside the unit?",
+    "observer_blind": "blind? (yes = you have not opened design.json)",
 }
 # field -> (QGIS expression that must be true, message); a hard constraint
 CONSTRAINTS: dict[str, tuple[str, str]] = {
@@ -429,6 +432,16 @@ CONSTRAINTS: dict[str, tuple[str, str]] = {
         "say whether you are inside the outline",
     ),
 }
+
+
+# columns of the QField `targets` layer, which is exported into data/field/: nothing from OSM
+TARGET_LAYER_COLUMNS: tuple[str, ...] = ("target_id", "visit_order", "lon", "lat")
+
+
+def targets_layer(targets: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Return the QField targets layer (EPSG:4326, deg) by neutral id, with the visit fields."""
+    out = targets.sort_values("target_id")[[*TARGET_LAYER_COLUMNS, "geometry"]]
+    return out.assign(visit_status="not_attempted", visit_note="")
 
 
 def empty_observations() -> gpd.GeoDataFrame:
@@ -806,7 +819,7 @@ white = road, dashed = track or path.</p>
 # ---- field against map ---------------------------------------------------------------------------
 
 # Decisions of ADR 0036 (GPS, clock) and ADR 0038 (verdicts).
-SEVERE_TYPES: tuple[str, ...] = ("clearfell", "burnt", "landslide")
+SEVERE_TYPES: tuple[str, ...] = ("clearfell", "burnt", "landslide", "infrastructure")
 CANOPY_DRMS_M: tuple[float, float] = (6.99, 9.13)  # Purfürst 2022: multi-, single-frequency
 CLOCK_TOL_MIN = 30.0
 GEOM_TOL_M = 1e-3  # reprojection round-off
@@ -838,7 +851,7 @@ ROWS: tuple[str, ...] = (
     "buffer_control",
     "interior_control",
 )
-NEARBY_STRATA: tuple[str, ...] = ("S2", "S3a")  # reported with and without the 30 m footprint
+NEARBY_STRATA: tuple[str, ...] = ("S2",)  # reported with and without the 30 m footprint
 Z95 = 1.959964
 
 
@@ -931,7 +944,11 @@ def match_points(
 
 
 def _verdict(
-    p: Any, first_drop_year: int, last_drop_year: int, slack: int = YEAR_SLACK
+    p: Any,
+    first_drop_year: int,
+    last_drop_year: int,
+    slack: int = YEAR_SLACK,
+    severe: Sequence[str] = SEVERE_TYPES,
 ) -> tuple[str, float]:
     """Return (verdict, field opening year or NaN) of one field point row.
 
@@ -949,7 +966,7 @@ def _verdict(
             return "outside_period", year
         if year > last_drop_year:
             return "after_period", year
-    if p.removal_type in SEVERE_TYPES:
+    if p.removal_type in severe:
         return "confirmed", year
     return ("partial" if p.removal_type == "partial" else "opened_other"), year
 
@@ -963,6 +980,7 @@ def unit_verdicts(
     visits: pd.DataFrame | None = None,
     include_manual: bool = False,
     slack: int = YEAR_SLACK,
+    severe: Sequence[str] = SEVERE_TYPES,
 ) -> pd.DataFrame:
     """Return one row per sampled unit with its field verdict (the point nearest the target wins).
 
@@ -1006,7 +1024,7 @@ def unit_verdicts(
         else:
             first = by_id.loc[use.point_id.iloc[0]]
             row["verdict"], row["field_year"] = _verdict(
-                first, first_drop_year, last_drop_year, slack
+                first, first_drop_year, last_drop_year, slack, severe
             )
             row["point_id"] = use.point_id.iloc[0]
             row["other_points"] = ";".join(use.point_id.iloc[1:])
@@ -1081,8 +1099,8 @@ def stratum_estimates(verdicts: pd.DataFrame, frame_n: Mapping[str, int]) -> pd.
     S1, S2: share of patches confirmed at their target cell. S3a, S3b: share of non-detected
     forest cells found opened. n_sampled counts the units reached (pi = n_sampled / N); n_eval
     the confirmed, partial and not opened ones. bound_none / bound_all count `opened_other` and
-    non-response as all not confirmed / all confirmed. The *_nearby columns (S2, S3a) also count
-    an opening within 30 m outside the unit.
+    non-response as all not confirmed / all confirmed. The *_nearby columns (S2) also count an
+    opening within 30 m outside the unit.
     """
     s1 = verdicts.stratum == "S1"
     groups = [("S1", "S1", s1, frame_n["S1"])]
@@ -1127,20 +1145,15 @@ def stratum_estimates(verdicts: pd.DataFrame, frame_n: Mapping[str, int]) -> pd.
     return pd.DataFrame(rows).set_index("group")
 
 
-def zone_opened(estimates: pd.DataFrame, nearby: bool = False) -> dict[str, float]:
+def zone_opened(estimates: pd.DataFrame) -> dict[str, float]:
     """Return the share (0-1) of non-detected forest found opened, inside the access zone.
 
     S3a and S3b are weighted by their frame sizes. This is not omission error. lo and hi are the
     same weighting of the per-stratum Wilson limits (approximate); `se` is the stratified standard
     error (NaN below 2 evaluable units; 0 when all units agree, which says nothing about
-    uncertainty). bound_none / bound_all carry the missing answers. `nearby` uses S3a with the
-    30 m footprint.
+    uncertainty). bound_none / bound_all carry the missing answers.
     """
-    e = estimates.loc[["S3a", "S3b"]].copy()
-    if nearby:
-        e.loc["S3a", ["share", "ci_lo", "ci_hi"]] = e.loc[
-            "S3a", ["share_nearby", "nearby_lo", "nearby_hi"]
-        ].to_numpy()
+    e = estimates.loc[["S3a", "S3b"]]
     keys = ("share", "se", "lo", "hi", "bound_none", "bound_all")
     if (e.n_eval == 0).any():
         return dict.fromkeys(keys, math.nan)
@@ -1265,6 +1278,15 @@ def _zone_line(zone: Mapping[str, float], label: str) -> str:
     )
 
 
+def _s3a_nearby_line(verdicts: pd.DataFrame) -> str:
+    seen = verdicts[(verdicts.stratum == "S3a") & verdicts.point_id.notna()]
+    return (
+        f"- S3a units with an opening within 30 m outside the unit: {int(seen.nearby.sum())} of "
+        f"{len(seen)} with a counting point (expected: adjacent to a mapped detection; not an "
+        "omission estimate)."
+    )
+
+
 def compare_report(
     points: gpd.GeoDataFrame,
     targets: pd.DataFrame,
@@ -1297,7 +1319,8 @@ def compare_report(
         f"{len(targets)} sampled units, "
         f"{int((verdicts.verdict != 'not_reached').sum())} reached in the visit schedule. "
         "Rules: ADR 0036 (GPS) and ADR 0038 (verdicts).",
-        "Confirmed = severe opening (clearfell, burnt, landslide). Partial openings are not "
+        "Confirmed = severe opening (clearfell, burnt, landslide, infrastructure). Partial "
+        "openings are not "
         "counted: severity below a clear drop is not mapped (ADR 0025).",
         "",
         "## Units by map group and field verdict",
@@ -1329,12 +1352,12 @@ def compare_report(
         "",
         _md(est[bound_cols]),
         "",
-        "With and without an opening within 30 m outside the unit:",
+        "S2 with and without an opening within 30 m outside the unit:",
         "",
         _md(est.loc[list(NEARBY_STRATA), near_cols]),
         "",
         _zone_line(zone_opened(est), "at the unit"),
-        _zone_line(zone_opened(est, nearby=True), "S3a including the 30 m footprint"),
+        _s3a_nearby_line(verdicts),
         "",
         "This is not an area-weighted accuracy of the whole AOI.",
     ]
@@ -1375,6 +1398,20 @@ def compare_report(
         e = stratum_estimates(v, frame_n).loc[list(STRATA)]
         cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
         rows.append({"rule": name} | {k: f"{int(c)}/{int(n)}" for k, c, n in cells})
+    v = unit_verdicts(
+        matches,
+        points,
+        targets,
+        *years_span,
+        visits,
+        severe=tuple(t for t in SEVERE_TYPES if t != "infrastructure"),
+    )
+    e = stratum_estimates(v, frame_n).loc[list(STRATA)]
+    cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
+    rows.append(
+        {"rule": "confirmed excluding infrastructure"}
+        | {k: f"{int(c)}/{int(n)}" for k, c, n in cells}
+    )
     out += [_md(pd.DataFrame(rows), index=False), "", "## Rejected points", ""]
     rejected = rejections(matches, points, targets, *years_span)
     out.append(_md(rejected, index=False) if len(rejected) else "No point was rejected.")
@@ -1393,6 +1430,7 @@ def compare_report(
         "farther from the target than the edge margin": matches.point_id[matches.status == "far"],
         "inside_outline not ticked yes": matches.point_id[matches.status == "not_ticked"],
         "opened = yes without removal_type": no_type,
+        "observer not blind, or not recorded": points.point_id[points.observer_blind != "yes"],
         "unknown target_id or patch_id": matches.point_id[~matches.declared_known],
         "declared id differs from the unit the point is in": matches.point_id[matches.id_mismatch],
         "outside every sampled unit (reference points only)": matches.point_id[

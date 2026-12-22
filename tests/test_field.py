@@ -330,3 +330,15 @@ def test_area_labels() -> None:
         "C",
         "SE",
     ]
+
+
+def test_targets_layer_holds_no_osm_field(tmp_path: Path) -> None:
+    _, blind, _, _ = _blinded()
+    blind["road_dist_m"], blind["road_highway"] = 12.0, "track"
+    layer = F.targets_layer(blind)
+    want = [*F.TARGET_LAYER_COLUMNS, "visit_status", "visit_note"]
+    assert [c for c in layer.columns if c != "geometry"] == want
+    path = F.write_qfield_bundle(tmp_path, {"targets": layer})
+    fields = list(pyogrio.read_info(path, layer="targets")["fields"])
+    assert fields == want
+    assert not [f for f in fields if any(w in f for w in ("road", "highway", "osm", "access"))]

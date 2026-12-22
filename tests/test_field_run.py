@@ -1,5 +1,6 @@
 """Comparison on synthetic field points through the loader, and the run helpers (no network)."""
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -133,9 +134,6 @@ def test_wilson_and_zone_share() -> None:
             "ci_hi": [0.8, 0.3],
             "bound_none": [0.4, 0.0],
             "bound_all": [0.6, 0.1],
-            "share_nearby": [0.7, np.nan],
-            "nearby_lo": [0.4, np.nan],
-            "nearby_hi": [0.9, np.nan],
         },
         index=["S3a", "S3b"],
     )
@@ -143,7 +141,6 @@ def test_wilson_and_zone_share() -> None:
     assert z["share"] == pytest.approx(0.05)
     assert z["se"] == pytest.approx(0.1 * np.sqrt(0.25 / 9))
     assert z["hi"] == pytest.approx(0.35) and z["bound_all"] == pytest.approx(0.15)
-    assert F.zone_opened(est, nearby=True)["share"] == pytest.approx(0.07)
 
 
 def test_zone_precision_figure() -> None:
@@ -252,14 +249,20 @@ def test_bounds_and_nearby_footprint(tmp_path: Path) -> None:
     assert (s1.n_eval, s1.opened_other, s1.nonresponse) == (1, 1, 1)
     assert (s1.bound_none, s1.bound_all) == (pytest.approx(1 / 3), 1.0)
     assert est.loc["S2", ["share", "share_nearby"]].tolist() == [0.0, 1.0]
-    assert est.loc["S3a", ["share", "share_nearby"]].tolist() == [0.0, 0.0]
+    assert np.isnan(est.loc["S3a", "share_nearby"])
+    text, _ = F.compare_report(pts, targets, units, [], FRAME, 2005, 2026)
+    assert "0 of 1 with a counting point (expected: adjacent" in text
+    assert "30 m footprint" not in text
 
 
-def test_infrastructure_is_not_guessed_as_severe(tmp_path: Path) -> None:
+def test_infrastructure_confirms_with_a_row_without_it(tmp_path: Path) -> None:
     targets, units = _design()
     pts = _load(tmp_path, [_feature("a", 0, **_yes("infrastructure"))])
     v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
-    assert v.verdict.iloc[0] == "opened_other"
+    assert v.verdict.iloc[0] == "confirmed"
+    text, _ = F.compare_report(pts, targets, units, [], FRAME, 2005, 2026)
+    assert "| primary | 1/1 |" in text
+    assert "| confirmed excluding infrastructure | 0/0 |" in text
 
 
 def test_nearest_point_decides_and_ids_are_checked(tmp_path: Path) -> None:
@@ -345,11 +348,11 @@ def test_compare_without_field_files_is_polite(tmp_path: Path) -> None:
 
 def test_cached_osm_is_never_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     query = F.overpass_query(R.query_bbox(AOI))
-    (tmp_path / "outputs" / "M1.9" / "osm").mkdir(parents=True)
-    for name in R.OSM_FILES:
-        (tmp_path / "outputs" / "M1.9" / name).write_text(
-            json.dumps({"query": query, "retrieved_utc": "x"})
-        )
+    osm = tmp_path / "outputs" / "M1.9" / "osm"
+    osm.mkdir(parents=True)
+    (osm / "overpass.json").write_bytes(b"{}")
+    meta = {"query": query, "retrieved_utc": "x", "sha256": hashlib.sha256(b"{}").hexdigest()}
+    (osm / "meta.json").write_text(json.dumps(meta))
     monkeypatch.setattr(R, "load_aoi", lambda: AOI)
 
     def no_network(*a: object, **k: object) -> None:
@@ -357,6 +360,15 @@ def test_cached_osm_is_never_fetched_again(tmp_path: Path, monkeypatch: pytest.M
 
     monkeypatch.setattr(R, "fetch_overpass", no_network)
     monkeypatch.setattr(R, "SCHEMA", R.SCHEMA + 1)
-    res = R.run(tmp_path, ["osm"], force=True)
-    assert res["osm"]["query"] == query
-    assert not R.osm_cached(tmp_path / "outputs" / "M1.9", query + " ")
+    assert R.run(tmp_path, ["osm"], force=True)["osm"]["query"] == query
+    # a changed file, a changed query or a missing meta.json: refuse, never overwrite
+    for name, content in (("overpass.json", b"{ }"), ("meta.json", None)):
+        if content is None:
+            (osm / name).unlink()
+        else:
+            (osm / name).write_bytes(content)
+        with pytest.raises(RuntimeError, match="--refresh-osm"):
+            R.run(tmp_path, ["osm"])
+    assert (osm / "overpass.json").read_bytes() == b"{ }"
+    with pytest.raises(RuntimeError, match="--refresh-osm"):
+        R.osm_stage(tmp_path / "outputs" / "M1.9", query)

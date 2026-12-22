@@ -50,9 +50,10 @@ TEMPLATE = Path("docs/field/qfield/highland_field.qgz")  # built in QGIS by the 
 # OpenStreetMap; the mapping to map ids and strata is in design.json
 COMMITTED_COLUMNS = ("target_id", "visit_order", "x", "y", "lon", "lat", "edge_margin_m")
 ATTRIBUTION = (
-    "access_x_m and share_forest_start_cells_within_* are derived from map data from "
-    "OpenStreetMap (https://www.openstreetmap.org/copyright), available under the Open Database "
-    "License."
+    "Derived from map data from OpenStreetMap (https://www.openstreetmap.org/copyright), "
+    "available under the Open Database License: access_x_m; share_forest_start_cells_within_*; "
+    "N and pi of strata S2, S3a and S3b (also units[].pi); precision; which units were eligible "
+    "(s2_outside_zone, units); and the osm query, snapshot time and hash."
 )
 ZONE_DISTANCES_M = (200.0, 305.1)  # context for X: round 200 m and the kept-target p90
 
@@ -101,10 +102,12 @@ def fetch_overpass(
     raise RuntimeError("no Overpass endpoint answered: " + "; ".join(errors))
 
 
-def osm_stage(out: Path, query: str) -> dict[str, Any]:
+def osm_stage(out: Path, query: str, overwrite: bool = False) -> dict[str, Any]:
     """Download the highway ways and write osm/overpass.json, roads.geojson and meta.json."""
     from highland.io import write_geojson
 
+    if (out / "osm" / "overpass.json").exists() and not overwrite:
+        raise RuntimeError("osm/overpass.json exists; only --refresh-osm may replace it")
     body, url, status = fetch_overpass(query)
     retrieved = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     js = json.loads(body)
@@ -130,10 +133,12 @@ def osm_stage(out: Path, query: str) -> dict[str, Any]:
 
 
 def osm_cached(out: Path, query: str) -> bool:
-    """Return True if a snapshot of exactly this query is on disk; it is then never re-fetched."""
-    if not all((out / f).exists() for f in OSM_FILES):
+    """Return True if overpass.json matches the query and the sha256 recorded in meta.json."""
+    raw, meta_path = out / "osm" / "overpass.json", out / "osm" / "meta.json"
+    if not (raw.exists() and meta_path.exists()):
         return False
-    return json.loads((out / "osm" / "meta.json").read_text()).get("query") == query
+    meta = json.loads(meta_path.read_text())
+    return meta.get("query") == query and meta.get("sha256") == _sha(raw)
 
 
 def backfill_meta(out: Path) -> None:
@@ -303,7 +308,6 @@ def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any
         for t in targets.itertuples()
     }
     outside = units[~units.kept.astype(bool) & ~units.unit_id.isin(pops["S2"].unit_id)]
-    far = dist.set_index("unit_id").road_dist_m
     design = {
         "schema": SCHEMA,
         "task": "M1.9",
@@ -314,7 +318,7 @@ def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any
             f"share_forest_start_cells_within_{v:g}m": float((cell_dist <= v).mean())
             for v in ZONE_DISTANCES_M
         },
-        "s2_outside_zone": {u: round(float(far[u]), 1) for u in outside.unit_id},
+        "s2_outside_zone": sorted(outside.unit_id),  # distances: component_distances.csv
         "n_forest_start_cells": int(grid["mask"].sum()),
         "strata": strata,
         "n_components": {"kept": int(units.kept.sum()), "below_floor": int((~units.kept).sum())},
@@ -389,12 +393,9 @@ def bundle_stage(out: Path, root: Path) -> dict[str, Any]:
     targets, units, design = load_design(out)
     aoi = load_aoi()
     roads = F.eligible_ways(load_roads(out))
-    keep = ["target_id", "visit_order", "lon", "lat", "road_dist_m", "road_highway", "geometry"]
     layers = {
         # neutral ids only: nothing here says which units the map flags (ADR 0034)
-        "targets": targets.sort_values("target_id")[keep].assign(
-            visit_status="not_attempted", visit_note=""
-        ),
+        "targets": F.targets_layer(targets),
         "units": units.sort_values("unit_id")[["unit_id", "geometry"]].rename(
             columns={"unit_id": "target_id"}
         ),
@@ -546,11 +547,13 @@ Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie ins
 {rows}
 
 Data and licences: map data from OpenStreetMap (https://www.openstreetmap.org/copyright), Open
-Database License. OSM-derived here: `osm/`; the `roads_osm` layer of the GeoPackage; the roads
-drawn on the sheet maps; `road_dist_m` and `road_highway` in the targets (design/, QField, sheet);
-`design/component_distances.csv`; `access_x_m` and the forest-share figures in `design.json` and
-`run_summary.json`. In git, only those `design.json` figures are OSM-derived (the choice of units
-also depends on them). Contains modified Copernicus Sentinel data 2026. {dem}
+Database License. OSM-derived here: `osm/`; the `roads_osm` layer of the GeoPackage; the roads and
+access distances on the sheet; `road_dist_m` and `road_highway` in `design/targets.geojson`;
+`design/component_distances.csv`; `design.json` and `run_summary.json` (next sentence). The QField
+`targets` layer holds no OSM value. In git (`data/field/design/design.json`): `access_x_m`, the
+forest shares within a distance, N and pi of S2, S3a and S3b, `precision`, which units were
+eligible, and the query, snapshot time and hash. Contains modified Copernicus Sentinel data 2026.
+{dem}
 `meta/*.json` record run times and memory, so they differ between reruns.
 Environment: {env}.
 """
@@ -607,13 +610,23 @@ def run(
     res: dict[str, Any] = {}
     query = F.overpass_query(query_bbox(load_aoi()))
     if "osm" in stages:
-        if refresh_osm or not osm_cached(out, query):
+        if refresh_osm or not (out / "osm" / "overpass.json").exists():
             res["osm"] = stage(
-                out, "osm", {"query": query}, lambda: osm_stage(out, query), OSM_FILES, True
+                out,
+                "osm",
+                {"query": query},
+                lambda: osm_stage(out, query, refresh_osm),
+                OSM_FILES,
+                True,
             )
-        else:
+        elif osm_cached(out, query):
             log.info("stage osm: cached snapshot kept (--refresh-osm downloads a new one)")
             res["osm"] = json.loads((out / "osm" / "meta.json").read_text())
+        else:
+            raise RuntimeError(
+                "osm/overpass.json does not match meta.json (sha256 or query). It is not "
+                "overwritten; restore it, or download a new snapshot with --refresh-osm."
+            )
     if (out / "osm" / "meta.json").exists():
         backfill_meta(out)
     if "design" in stages:
