@@ -1,0 +1,14 @@
+{
+ "version": 0.6,
+ "osm3s": {"timestamp_osm_base": "2000-01-01T00:00:00Z"},
+ "elements": [
+  {"type": "way", "id": 1, "tags": {"highway": "track", "tracktype": "grade3"},
+   "geometry": [{"lat": 6.80, "lon": 80.90}, {"lat": 6.80, "lon": 80.91}]},
+  {"type": "way", "id": 2, "tags": {"highway": "path", "access": "private"},
+   "geometry": [{"lat": 6.81, "lon": 80.90}, {"lat": 6.82, "lon": 80.90}]},
+  {"type": "way", "id": 3, "tags": {"highway": "residential", "access": "no"},
+   "geometry": [{"lat": 6.83, "lon": 80.90}, {"lat": 6.83, "lon": 80.91}]},
+  {"type": "way", "id": 4, "tags": {"highway": "construction"},
+   "geometry": [{"lat": 6.84, "lon": 80.90}, {"lat": 6.84, "lon": 80.91}]}
+ ]
+}
