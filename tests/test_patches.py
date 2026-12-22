@@ -232,3 +232,17 @@ def test_write_geojson_round_trip_within_positional_tolerance(tmp_path):
     # 6 decimals of a degree: at most about 0.08 m from the true vertex
     d = shapely.hausdorff_distance(back.geometry.values, g.geometry.values)
     assert d.max() < 0.1
+
+
+def test_trajectories_give_yearly_medians_per_label():
+    labels = np.zeros((2, 3), np.int32)
+    labels[0] = [5, 5, 5]
+    nbr = np.zeros((2, 2, 3), np.float32)
+    nbr[0, 0] = [0.1, 0.2, 0.9]
+    nbr[1, 0] = [np.nan, 0.4, 0.6]
+    n_obs = np.full((2, 2, 3), 7, np.uint16)
+    n_obs[1, 0] = [1, 3, 4]
+    t = P.trajectories(labels, [5], nbr, n_obs, [2004, 2005])
+    assert t.year.tolist() == [2004, 2005] and t.n_cells.tolist() == [3, 3]
+    assert t.nbr_median.tolist() == pytest.approx([0.2, 0.5])
+    assert t.n_obs_median.tolist() == [7, 3] and t.n_obs_min.tolist() == [7, 1]

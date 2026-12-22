@@ -386,6 +386,36 @@ def _near(outside: Bool) -> Bool:
     return out
 
 
+def trajectories(
+    labels: NDArray[np.integer],
+    ids: Sequence[int],
+    nbr: NDArray,
+    n_obs: NDArray,
+    years: Sequence[int],
+) -> pd.DataFrame:
+    """Return one row per (label in `ids`, year): median NBR and clear observations over its cells.
+
+    `labels` is (y, x); `nbr` (unitless, NaN skipped) and `n_obs` (count) are (t, y, x). Columns:
+    label, year, n_cells, nbr_median, n_obs_median, n_obs_min.
+    """
+    rows = []
+    for i in ids:
+        m = labels == i
+        for t, y in enumerate(years):
+            obs = n_obs[t][m]
+            rows.append(
+                {
+                    "label": int(i),
+                    "year": int(y),
+                    "n_cells": int(m.sum()),
+                    "nbr_median": _stat(nbr[t][m], np.median),
+                    "n_obs_median": float(np.median(obs)),
+                    "n_obs_min": int(obs.min()),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def _dense(pid: NDArray[np.uint32]) -> I32:
     """Relabel pid to 1..n in ascending pid order (0 stays 0)."""
     u, inv = np.unique(pid, return_inverse=True)

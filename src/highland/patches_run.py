@@ -35,6 +35,7 @@ SCHEMA = 2
 S2_GRASS_NBR_MEDIAN = 0.42  # ADR 0017 (Sentinel-2, one window): context only
 CONNECTIVITY = 8  # ADR 0027
 N_RESAMPLE = 5000  # resamples of the year pairs, spread of the rule's answer (ADR 0028)
+NULL_TRAJECTORY_MIN_CELLS = 12  # rise components listed (ADR 0028)
 FLOORS = (1, 2, 3, 6)  # alternative floors reported as sensitivities (6 cells ~ FAO 0.5 ha)
 NCOLS = dr.ADR17_SHAPE[1]
 
@@ -224,6 +225,49 @@ def null_stage(out: Path, c: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def null_components(
+    c: dict[str, Any], det: dict[str, Any], pid: NDArray[np.uint32], ids: dict[int, str]
+) -> pd.DataFrame:
+    """Return one row per rise component >= 12 cells: extent (cell indices), overlap, yearly NBR.
+
+    `ids` maps the pid of each kept patch to its id; overlap is "patch_id:cells", ";"-joined.
+    Columns nbr_<year> hold the median annual NBR (unitless) over the component's cells.
+    """
+    mask = c["masks"]["primary"]
+    rows = []
+    for p in null_pairs(c["first_drop_year"]):
+        with np.errstate(invalid="ignore"):
+            rise = det["elig"][p] & mask & (det["z_all"][p] <= -det["k"])
+        labels = P.label_patches(rise.astype(np.uint16), CONNECTIVITY, "any")
+        big = [
+            i
+            for i, n in enumerate(np.bincount(labels.ravel()))
+            if i and n >= NULL_TRAJECTORY_MIN_CELLS
+        ]
+        for i in big:
+            cells = labels == i
+            r, col = np.nonzero(cells)
+            hit, n = np.unique(pid[cells], return_counts=True)
+            t = P.trajectories(labels, [i], c["nbr"], c["n_obs"], dr.YEARS)
+            rows.append(
+                {
+                    "rise_year": dr.YEARS[p + 1],
+                    "n_cells": int(cells.sum()),
+                    "row_min": int(r.min()),
+                    "row_max": int(r.max()),
+                    "col_min": int(col.min()),
+                    "col_max": int(col.max()),
+                    "kept_overlap": ";".join(
+                        f"{ids[int(a)]}:{int(b)}"
+                        for a, b in zip(hit, n, strict=True)
+                        if int(a) in ids
+                    ),
+                    **{f"nbr_{y}": v for y, v in zip(t.year, t.nbr_median, strict=True)},
+                }
+            )
+    return pd.DataFrame(rows).sort_values("n_cells", ascending=False)
+
+
 def build(
     c: dict[str, Any],
     year: NDArray[np.uint16],
@@ -326,6 +370,14 @@ def patches_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any
     by_year.to_csv(out / "patch_by_year.csv", index=False)
 
     k = attrs[kept]
+    ids = {int(i): str(s) for i, s in zip(k.pid, k.patch_id, strict=True)}
+    traj = P.trajectories(kept_pid, list(ids), c["nbr"], c["n_obs"], dr.YEARS)
+    traj = traj.rename(columns={"label": "pid"})
+    traj.insert(0, "patch_id", traj.pid.map(ids))
+    traj.to_csv(out / "patch_trajectories.csv", index=False)
+    null_components(c, det, kept_pid, ids).to_csv(
+        out / "null_components_trajectories.csv", index=False
+    )
     level = c["layers"]["pre_nbr"] - det["k"] * det["sig"][np.clip(det["idx_k"], 0, None)]
     levels = {}
     for name, cells in (("detected", year > 0), ("kept", kept_pid > 0)):
@@ -576,7 +628,7 @@ def figure_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any]
     )
     cb.set_label(
         "season-year label (event in y-1 or y)\n"
-        "adjacent years look alike: read the year from the side panel or the attribute"
+        "adjacent years look alike: read the year from the patch attribute"
     )
     years = np.arange(first, last + 1)
     area = [float((big & (c["year"] == y)).sum()) * P.CELL_HA for y in years]
@@ -639,7 +691,7 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
   (Poisson SE {se:.3f}); resampling the year pairs gives 5th/50th/95th percentile sizes of
   {p5:g}/{p50:g}/{p95:g} cells. Smaller openings are not shown to be false; see `patches.csv`.
 - **The shadow-flag comparison has no power here.** The Landsat flag hardly ever fires in this AOI
-  (9 cells in 27 years, ADR 0022) and on no forest-mask cell; {n_shadow} kept cells are flagged, so
+  (9 cells in 27 years, ADR 0022) and on no detected cell (the 2000 and 2003 cells fall in season-years with no searchable drop); {n_shadow} kept cells are flagged, so
   results with and without it are identical ({shadow_note}; `patch_by_year.csv`). This does not show
   that illumination has no effect; `d_cos_i` is the informative term (ADR 0022).
 - **2026 patches have no following year pair**, so no mirror rise is possible and the test is
@@ -654,9 +706,10 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
 - **Map colours:** viridis cannot separate adjacent years; read the year from the attribute or the
   side panel.
 
-## Weakly supported patches
+## Weakly supported patches (valid for the 13-cell floor)
 
-Kept, but check them before relying on them (counts are cells; ADR 0029):
+Kept, but check them before relying on them (counts are cells; yearly NBR and observation counts in
+`patch_trajectories.csv`; ADR 0029):
 
 - `2019-r009c110`: 16 of 17 cells majority grass in both WorldCover years; 17 of 17 season-unconfirmed.
 - `2026-r256c262`: 12 of 15 cells grass in both years; 14 of 15 season-unconfirmed; final year, so
@@ -670,6 +723,9 @@ Kept, but check them before relying on them (counts are cells; ADR 0029):
 - `patches.csv`: every component, with `kept` and `reason`.
 - `patch_id.tif`: uint32 `pid` of **kept** patches only (0 = none). Unkept components are not written
   here; their `pid` in `patches.csv` is (row x {ncols} + col + 1) of their north-west-most cell.
+- `patch_trajectories.csv`: median annual NBR and median / minimum clear observations per kept patch
+  and season-year. `null_components_trajectories.csv`: the rise components of 12 cells or more
+  in the size null, with extent, overlap with kept patches and yearly median NBR (ADR 0028).
 - `patch_by_year.csv`, `attribute_summary.csv`, `sensitivity.csv`, `sensitivity_by_year.csv`,
   `null_size_curve.csv`, `null_size_curve.png`, `patches_map.png`, `run_summary.json`,
   `environment.explicit.txt` ({env}), `meta/`.
@@ -787,6 +843,8 @@ def main(argv: list[str] | None = None) -> int:
             "patch_id.tif",
             "patch_by_year.csv",
             "attribute_summary.csv",
+            "patch_trajectories.csv",
+            "null_components_trajectories.csv",
         ),
         a.force,
     )
