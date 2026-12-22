@@ -58,6 +58,7 @@ M19_FIELDS: tuple[str, ...] = (
     "replanted",
     "inside_outline",
     "opening_nearby",
+    "observer_blind",
 )
 # Classes usable as reference labels; `unsure` is excluded from training/accuracy, counted apart.
 REFERENCE_CLASSES: tuple[str, ...] = tuple(c for c in FIELD_CLASSES if c != "unsure")
@@ -223,6 +224,7 @@ def _check_row(
         "replanted": REPLANTED_VALUES,
         "inside_outline": YES_NO_VALUES,
         "opening_nearby": YES_NO_VALUES,
+        "observer_blind": YES_NO_VALUES,
     }
     clean: dict[str, Any] = {}
     for f in ("point_id", "observer", "patch_id", "target_id", "position_source", "notes"):
@@ -457,6 +459,7 @@ def load_field_points(
         "replanted",
         "inside_outline",
         "opening_nearby",
+        "observer_blind",
         "position_source",
         "notes",
     ]
@@ -487,6 +490,7 @@ def load_field_points(
         ("replanted", REPLANTED_VALUES),
         ("inside_outline", YES_NO_VALUES),
         ("opening_nearby", YES_NO_VALUES),
+        ("observer_blind", YES_NO_VALUES),
     ):
         out[c] = pd.Categorical(out[c], categories=list(cats))
     for c in ("class", "opened", "openness_method"):
