@@ -632,7 +632,8 @@ No accuracy is claimed; this is a detector with an estimated false-discovery rat
   else the largest eligible drop. Bands: detected, drop_year, drop_corr, z, pre_nbr, post_nbr, nbr_next,
   season_matched_drop, season_matched_z, swm_drop, swm_z, slope_ts (NBR/yr, Theil-Sen over y..y+5),
   yryr (De Keersmaecker et al. 2022, (NBR(y+5)-NBR(y))/5), n_rec, n_valid_years, n_eligible_pairs, d_cos_i,
-  shadow_share_pre, shadow_share_post, cos_i_mean_post.
+  shadow_share_pre, shadow_share_post, cos_i_mean_post, first_low_days_since_2000, first_low_season_year,
+  n_low_scenes (see the dating rule below).
 - `disturbance_flags.tif` uint16 bitfield (separate file because the dtype differs):
 {flags}
   Event flags are set only for detected cells; `shadow_flag_either_year` for cells with an event pair;
@@ -641,10 +642,20 @@ No accuracy is claimed; this is a detector with an estimated false-discovery rat
   baseline_ndvi, early_forest (baseline NDVI >= {fm["gmm_threshold"]:.4f}), forest_start (primary = early_forest
   alone, owner decision 2026-12-22), forest_union (wc_union OR early_forest) and forest_intersection (both), the last two sensitivities.
 - `terrain_landsat.tif` elevation (m, Copernicus DSM) and slope (degrees, Horn) on this grid, for M1.7.
-- Tables: year_pair_stats, era_step_test, threshold_curve (primary) and threshold_curve_union,
+- Tables: year_pair_stats, era_step_test, threshold_curve (primary), threshold_curve_union and _intersection,
+  first_low_by_year, late_events_2019_2021,
   forest_mask_thresholds, sensitivity, year_histogram, flag_shares, terrain_by_cos_i, terrain_regression,
   validation_sample (+ _scenes), fnf_agreement, s2_agreement; `run_summary.json`, `meta/`.
 - `environment.explicit.txt` the package list of the run.
+
+## Dating rule (M1.7 and the M1.8 time slider must use it)
+The year is a season-year (December to November) with a **+-1 season-year uncertainty**. The annual value is
+a median over the clear scenes of the season-year, so an event after the middle of that year's valid scenes
+leaves its median unchanged and is dated to the following season-year. Read a detection labelled y as "between
+about mid season-year y-1 and the end of y". `first_low_days_since_2000` / `first_low_season_year` give the
+first valid scene in [start of y-1, end of y] with NBR below pre-drop NBR minus k x sigma_pair (an upper bound
+on the event date; same k as the detection). `season_unconfirmed` misfires for mid-year events and is not
+evidence that a detection is false.
 
 3D is not used. Openings in 2000-2004 and before are not searched (baseline scenes, 2003 rebuild infeasible).
 """
