@@ -1,6 +1,6 @@
 {
  "access_x_m": 845.1,
- "attribution": "access_x_m and share_forest_start_cells_within_* are derived from map data from OpenStreetMap (https://www.openstreetmap.org/copyright), available under the Open Database License.",
+ "attribution": "Derived from map data from OpenStreetMap (https://www.openstreetmap.org/copyright), available under the Open Database License: access_x_m; share_forest_start_cells_within_*; N and pi of strata S2, S3a and S3b (also units[].pi); precision; which units were eligible (s2_outside_zone, units); and the osm query, snapshot time and hash.",
  "first_drop_year": 2005,
  "inputs_sha256": {
   "outputs/M1.6/disturbance_year.tif": "e727236a7ce77a482a5ae7866bce4ada457f88226a5502287e7f838c9f5e07f2",
@@ -25,9 +25,9 @@
   "ratio": 8.7454902802611,
   "upper_ha_if_none_opened": 916.1775617601528
  },
- "s2_outside_zone": {
-  "2025-r072c214": 900.0
- },
+ "s2_outside_zone": [
+  "2025-r072c214"
+ ],
  "schema": 2,
  "seed": 20261222,
  "share_forest_start_cells_within_200m": 0.8541036550981699,
