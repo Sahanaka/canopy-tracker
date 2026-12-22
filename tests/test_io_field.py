@@ -336,3 +336,13 @@ def test_loader_ignores_design_folder(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(hio, "default_field_dir", lambda: tmp_path)
     with pytest.raises(FileNotFoundError):
         load_field_points()
+
+
+def test_opened_without_removal_type_warns(
+    aoi: gpd.GeoDataFrame, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    f = _write(tmp_path, [{"opened": "yes", "inside_outline": "yes", "opening_nearby": "no"}])
+    with caplog.at_level(logging.WARNING, logger="highland.io"):
+        pts = load_field_points(f, aoi=aoi, now=NOW)
+    assert "'removal_type' is empty" in caplog.text
+    assert pts.loc[0, "inside_outline"] == "yes" and pts.loc[0, "opening_nearby"] == "no"

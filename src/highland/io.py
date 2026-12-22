@@ -41,9 +41,24 @@ OTHER_GROUP: frozenset[str] = frozenset({"tea", "grassland", "settlement", "othe
 OPENED_VALUES: tuple[str, ...] = ("yes", "no", "unsure")
 OPENNESS_METHODS: tuple[str, ...] = ("visual", "glama", "not_measured")
 # M1.9 additions (ADR 0037, amends ADR 0008 D3); all optional.
-REMOVAL_TYPES: tuple[str, ...] = ("clearfell", "partial", "burnt", "landslide", "other", "unknown")
+REMOVAL_TYPES: tuple[str, ...] = (
+    "clearfell",
+    "partial",
+    "burnt",
+    "landslide",
+    "infrastructure",
+    "other",
+    "unknown",
+)
 REPLANTED_VALUES: tuple[str, ...] = ("yes", "no", "unsure")
-M19_FIELDS: tuple[str, ...] = ("target_id", "removal_type", "replanted")
+YES_NO_VALUES: tuple[str, ...] = ("yes", "no")
+M19_FIELDS: tuple[str, ...] = (
+    "target_id",
+    "removal_type",
+    "replanted",
+    "inside_outline",
+    "opening_nearby",
+)
 # Classes usable as reference labels; `unsure` is excluded from training/accuracy, counted apart.
 REFERENCE_CLASSES: tuple[str, ...] = tuple(c for c in FIELD_CLASSES if c != "unsure")
 REQUIRED_FIELDS: tuple[str, ...] = (
@@ -206,6 +221,8 @@ def _check_row(
         "openness_method": OPENNESS_METHODS,
         "removal_type": REMOVAL_TYPES,
         "replanted": REPLANTED_VALUES,
+        "inside_outline": YES_NO_VALUES,
+        "opening_nearby": YES_NO_VALUES,
     }
     clean: dict[str, Any] = {}
     for f in ("point_id", "observer", "patch_id", "target_id", "position_source", "notes"):
@@ -226,6 +243,9 @@ def _check_row(
 
     if clean["removal_type"] is not None and clean["opened"] != "yes":
         bad("'removal_type' is only allowed when 'opened' is yes")
+    elif clean["opened"] == "yes" and _is_null(row.get("removal_type")):
+        # a warning, not an error: points made before the field existed must still load
+        log.warning("%s: 'opened' is yes but 'removal_type' is empty", label)
 
     def whole(f: str, v: Any) -> int | None:
         try:
@@ -435,6 +455,8 @@ def load_field_points(
         "target_id",
         "removal_type",
         "replanted",
+        "inside_outline",
+        "opening_nearby",
         "position_source",
         "notes",
     ]
@@ -463,6 +485,8 @@ def load_field_points(
         ("openness_method", OPENNESS_METHODS),
         ("removal_type", REMOVAL_TYPES),
         ("replanted", REPLANTED_VALUES),
+        ("inside_outline", YES_NO_VALUES),
+        ("opening_nearby", YES_NO_VALUES),
     ):
         out[c] = pd.Categorical(out[c], categories=list(cats))
     for c in ("class", "opened", "openness_method"):
