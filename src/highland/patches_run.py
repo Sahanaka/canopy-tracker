@@ -31,7 +31,8 @@ from highland import patches as P
 
 log = logging.getLogger(__name__)
 
-SCHEMA = 1
+SCHEMA = 2
+S2_GRASS_NBR_MEDIAN = 0.42  # ADR 0017 (Sentinel-2, one window): context only
 CONNECTIVITY = 8  # ADR 0027
 N_RESAMPLE = 5000  # resamples of the year pairs, spread of the rule's answer (ADR 0028)
 FLOORS = (1, 2, 3, 6)  # alternative floors reported as sensitivities (6 cells ~ FAO 0.5 ha)
@@ -198,6 +199,13 @@ def null_stage(out: Path, c: dict[str, Any]) -> dict[str, Any]:
                     if (a >= 4).any()
                 },
             }
+    expected, seen = 0.0, 0
+    for i in pairs:
+        ok = det["elig"][i] & mask
+        cells = ok & rise[i]
+        n, total = int(cells.sum()), int(ok.sum())
+        expected += n * (n - 1) / 2 * 8 / (total - 1)
+        seen += int((P.component_sizes(cells, CONNECTIVITY) >= 2).sum())
     curves = pd.concat(frames, ignore_index=True)
     curves.to_csv(out / "null_size_curve.csv", index=False)
     plot_curve(curves, q, out / "null_size_curve.png")
@@ -209,6 +217,10 @@ def null_stage(out: Path, c: dict[str, Any]) -> dict[str, Any]:
         "n_resample": N_RESAMPLE,
         "seed": dr.SEED,
         "answers": answers,
+        "independence_expected_adjacent_pairs": expected,
+        "independence_formula": "sum over pairs of n(n-1)/2 * 8/(N-1); n rise cells, "
+        "N eligible mask cells; grid edges ignored",
+        "n_rise_components_ge2": seen,
     }
 
 
@@ -256,6 +268,7 @@ def patches_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any
         c["layers"],
         c["flags"],
         c["inside"],
+        c["masks"]["primary"],
         c["nbr"],
         c["n_obs"],
         dr.YEARS,
@@ -313,6 +326,20 @@ def patches_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any
     by_year.to_csv(out / "patch_by_year.csv", index=False)
 
     k = attrs[kept]
+    level = c["layers"]["pre_nbr"] - det["k"] * det["sig"][np.clip(det["idx_k"], 0, None)]
+    levels = {}
+    for name, cells in (("detected", year > 0), ("kept", kept_pid > 0)):
+        v = level[cells]
+        v = v[np.isfinite(v)]
+        levels[name] = {
+            "n_cells": int(v.size),
+            "min": float(v.min()),
+            "median": float(np.median(v)),
+            "max": float(v.max()),
+            "share_below_s2_grass_median": float((v < S2_GRASS_NBR_MEDIAN).mean()),
+        }
+    slope, core = c["layers"]["slope_deg"], P.core_cells(pid)
+    diff = (k.slope_mean - k.slope_core).dropna()
     numeric = [
         x for x in k.select_dtypes("number").columns if x not in ("pid", "year", "year_from")
     ]
@@ -321,6 +348,18 @@ def patches_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any
     stats.to_csv(out / "attribute_summary.csv", index_label="attribute")
     return {
         "min_cells": min_cells,
+        "detection_level_nbr": levels,
+        "slope_deg": {
+            "edge_cells_mean": float(np.nanmean(slope[(kept_pid > 0) & ~core])),
+            "core_cells_mean": float(np.nanmean(slope[(kept_pid > 0) & core])),
+            "patch_mean_minus_core": {
+                "n": int(diff.size),
+                "min": float(diff.min()),
+                "median": float(diff.median()),
+                "max": float(diff.max()),
+            },
+        },
+        "n_at_mask_edge": int(k.at_mask_edge.sum()),
         "n_components": len(attrs),
         "n_kept": int(kept.sum()),
         "n_dropped": int((~kept).sum()),
@@ -476,8 +515,6 @@ def figure_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any]
     x0, y0 = gb.transform.c, gb.transform.f
     ny, nx = gb.shape
     ext = (x0, x0 + nx * P.CELL_M, y0 - ny * P.CELL_M, y0)
-    xs = x0 + (np.arange(nx) + 0.5) * P.CELL_M
-    ys = y0 - (np.arange(ny) + 0.5) * P.CELL_M
 
     fig, (ax, bar) = plt.subplots(
         1, 2, figsize=(13, 8.6), gridspec_kw={"width_ratios": [3.1, 1]}, layout="constrained"
@@ -493,10 +530,12 @@ def figure_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any]
         extent=ext,
         interpolation="nearest",
     )
-    pid = np.where(big, P.anchor_pid(labels), 0).astype(np.uint32)
-    P.vectorise(pid, gb.transform, dr.CRS).boundary.plot(ax=ax, color="black", linewidth=0.6)
-    if small.any():
-        ax.contour(xs, ys, small.astype(float), levels=[0.5], colors="#D55E00", linewidths=0.6)
+    anchors = P.anchor_pid(labels)
+    for cells, colour in ((small, "#595959"), (big, "black")):
+        if cells.any():
+            pid = np.where(cells, anchors, 0).astype(np.uint32)
+            edges = P.vectorise(pid, gb.transform, dr.CRS).boundary
+            edges.plot(ax=ax, color=colour, linewidth=0.6)
     c["aoi"].to_crs(dr.CRS).boundary.plot(ax=ax, color="#CC79A7", linewidth=1.6, linestyle="--")
     sx, sy = ext[0] + 500, ext[2] + 450
     ax.plot([sx, sx + 1000], [sy, sy], color="black", lw=5, solid_capstyle="butt")
@@ -522,18 +561,23 @@ def figure_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any]
         handles=[
             Line2D([], [], color="black", lw=1, label=f"patch >= {min_cells} cells (fill = year)"),
             Line2D(
-                [], [], color="#D55E00", lw=1, label=f"detections < {min_cells} cells (not kept)"
+                [], [], color="#595959", lw=1, label=f"detections < {min_cells} cells (not kept)"
             ),
             Line2D([], [], color="#CC79A7", lw=1.6, ls="--", label="AOI"),
         ],
-        loc="upper left",
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncols=3,
         fontsize=8,
-        facecolor="0.7",
+        frameon=False,
     )
     cb = fig.colorbar(
         im, ax=ax, orientation="horizontal", shrink=0.85, ticks=range(first, last + 1, 3)
     )
-    cb.set_label("season-year label (event in y-1 or y)")
+    cb.set_label(
+        "season-year label (event in y-1 or y)\n"
+        "adjacent years look alike: read the year from the side panel or the attribute"
+    )
     years = np.arange(first, last + 1)
     area = [float((big & (c["year"] == y)).sum()) * P.CELL_HA for y in years]
     bar.barh(years, area, color=cmap(norm(years)), edgecolor="black", linewidth=0.4)
@@ -542,11 +586,12 @@ def figure_stage(out: Path, c: dict[str, Any], min_cells: int) -> dict[str, Any]
         if n:
             bar.text(a, y, f" {n}", va="center", fontsize=8)
     bar.invert_yaxis()
-    bar.set_yticks(years[::2])
+    bar.set_yticks(years)
+    bar.tick_params(axis="y", labelsize=8)
     bar.set_xlabel("kept area, ha (number = patches)")
     bar.margins(x=0.12)
     ax.set_title(
-        f"Severe canopy openings, patches >= {min_cells} cells ({min_cells * P.CELL_HA:.2f} ha); thinning is not mapped",
+        f"Severe NBR drops (stand-replacing or burn-type), patches >= {min_cells} cells ({min_cells * P.CELL_HA:.2f} ha)",
         fontsize=10,
     )
     fig.savefig(out / "patches_map.png", dpi=160)
@@ -587,18 +632,37 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
 
 - **Severe openings only** (stand-replacing or burn-type, ADR 0025). Thinning and partial opening are not mapped.
 - **Year** is a season-year label with +-1 uncertainty: the event lies in `year_from` or `year_to`
-  (ADR 0024). `low_by` is the earliest scene date at the post-drop level: an upper bound on reaching
-  the low, **not** the onset.
+  (ADR 0024). `low_by` is the first date any cell was seen below the level (a single scene, so
+  sensitive to one missed cloud or shadow); `low_med` is the median of the cells' first such dates.
+  Neither is the onset.
 - **The minimum size is weakly supported.** At {min_cells} cells the mirror FDR is {n_rise}/{n_drop} = {fdr:.3f}
   (Poisson SE {se:.3f}); resampling the year pairs gives 5th/50th/95th percentile sizes of
   {p5:g}/{p50:g}/{p95:g} cells. Smaller openings are not shown to be false; see `patches.csv`.
-- **Terrain-shadow flag:** {n_shadow} kept cells are flagged, so results with and without the flag
-  are identical ({shadow_note}; `patch_by_year.csv`). `d_cos_i` is the informative illumination term (ADR 0022).
+- **The shadow-flag comparison has no power here.** The Landsat flag hardly ever fires in this AOI
+  (9 cells in 27 years, ADR 0022) and on no forest-mask cell; {n_shadow} kept cells are flagged, so
+  results with and without it are identical ({shadow_note}; `patch_by_year.csv`). This does not show
+  that illumination has no effect; `d_cos_i` is the informative term (ADR 0022).
+- **2026 patches have no following year pair**, so no mirror rise is possible and the test is
+  anti-conservative for them (ADR 0025).
 - **Slope** comes from a surface model (GLO-30 DSM): a canopy step at a clearing edge inflates it.
-  `slope_core` uses interior cells only and is empty where a patch has none. No ground-slope claim.
+  `slope_core` uses interior cells only and is empty where a patch has none. Edge cells average
+  {edge:.1f} and core cells {core:.1f} degrees over the kept patches; per patch `slope_mean - slope_core`
+  runs {dmin:.1f} to {dmax:.1f} degrees. No ground-slope claim.
 - **Area** is n_cells x 0.09 ha. Patches touching the AOI edge (`at_aoi_edge`) or the forest mask are lower bounds.
-- "Regreened" means NBR returned above the detection threshold level. It does not say what grew back,
-  and no patch is classified as burned (ADR 0029).
+- `sh_above_lvl_*` means NBR is back above the detection level (as low as {lvl_min:.2f} NBR; **not
+  evidence of vegetation**). No patch is classified as burned (ADR 0029).
+- **Map colours:** viridis cannot separate adjacent years; read the year from the attribute or the
+  side panel.
+
+## Weakly supported patches
+
+Kept, but check them before relying on them (counts are cells; ADR 0029):
+
+- `2019-r009c110`: 16 of 17 cells majority grass in both WorldCover years; 17 of 17 season-unconfirmed.
+- `2026-r256c262`: 12 of 15 cells grass in both years; 14 of 15 season-unconfirmed; final year, so
+  no following pair and no mirror.
+- `2005-r327c126`: 15 of 23 cells one-year dip; 23 of 23 season-unconfirmed; the 2005 composite has a
+  median of 4 observations; touches the AOI edge.
 
 ## Files
 
@@ -614,9 +678,9 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
 
 | name | meaning |
 |---|---|
-| `patch_id`, `pid` | `{{year}}-r{{row}}c{{col}}` of the north-west-most cell; integer of the same cell |
+| `patch_id`, `pid` | `{{year}}-r{{row:03d}}c{{col:03d}}` (zero-padded) of the first cell in row-major order; integer of the same cell |
 | `year`, `year_from`, `year_to` | season-year label (Dec to Nov); `year - 1`; `year` |
-| `low_by`, `low_median` | earliest / median first scene date at the post-drop level (ISO) |
+| `low_by`, `low_med` | first date any cell was seen below the level / median over cells of that date (ISO) |
 | `n_cells`, `area_ha`, `n_core` | 30 m cells; ha; cells whose 8 neighbours are in the patch |
 | `drop_mean`, `drop_max`, `z_median` | offset-corrected NBR drop; drop / pair noise scale |
 | `pre_nbr`, `post_nbr` | median annual NBR before and at the drop year |
@@ -626,9 +690,9 @@ EPSG:32644). q = {q}, k = {k}; 8-connected, same-year cells only (ADR 0027); min
 | `rec_slope`, `n_rec_cells`, `yryr` | median Theil-Sen NBR/yr after the drop and cells used; median 5-year ratio |
 | `sh_era`, `sh_slcoff`, `sh_thin_nb`, `sh_dip`, `sh_season_unc`, `sh_rec_trunc`, `sh_grass_wc` | share of cells with the M1.6 flag (0-1) |
 | `sh_wc_tree` | share with any WorldCover tree cover 2020/21 |
-| `sh_regreen_1y`, `sh_regreen_2y`, `n_regreen_1y`, `n_regreen_2y` | share with NBR in year y+1 (y+2) >= pre_nbr - k x sigma of the pair, over the n cells with >= 3 observations |
+| `sh_above_lvl_1y`, `sh_above_lvl_2y`, `n_above_lvl_1y`, `n_above_lvl_2y` | share back above the detection level pre_nbr - k x sigma in year y+1 (y+2), over the n cells with >= 3 observations; not evidence of vegetation |
 | `sh_post_neg` | share of cells with post-drop NBR < 0 |
-| `at_aoi_edge` | touches a cell outside the AOI |
+| `at_aoi_edge`, `at_mask_edge` | touches a cell outside the AOI / outside the forest mask (8 neighbours) |
 | `adj_year_ids` | `;`-joined ids of touching components labelled y - 1 or y + 1 (may be unkept: see `patches.csv`) |
 | `lon`, `lat` | centre of the cell deepest inside the patch |
 """
@@ -663,6 +727,11 @@ def readme_stage(out: Path, res: dict[str, Any]) -> dict[str, Any]:
             n_shadow=p["n_cells_shadow_flag"],
             shadow_note=identical,
             ncols=NCOLS,
+            edge=p["slope_deg"]["edge_cells_mean"],
+            core=p["slope_deg"]["core_cells_mean"],
+            dmin=p["slope_deg"]["patch_mean_minus_core"]["min"],
+            dmax=p["slope_deg"]["patch_mean_minus_core"]["max"],
+            lvl_min=p["detection_level_nbr"]["detected"]["min"],
             env=env,
         )
     )

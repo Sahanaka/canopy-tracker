@@ -290,6 +290,7 @@ def patch_attributes(
     layers: Mapping[str, NDArray],
     flags: Mapping[str, Bool],
     inside: Bool,
+    mask: Bool,
     nbr: NDArray,
     n_obs: NDArray,
     years: Sequence[int],
@@ -300,15 +301,18 @@ def patch_attributes(
 
     `layers` (y, x): drop_year, drop_corr (NBR), z, pre_nbr, post_nbr, slope_ts (NBR/yr), yryr,
     d_cos_i, shadow_share_pre/post (0-1), first_low_days_since_2000, slope_deg, elevation_m,
-    wc_tree (bool). `flags`: bool grids for FLAG_SHARES. `nbr`, `n_obs` (t, y, x); `sigma` (t-1,)
-    NBR per year pair; k unitless. Areas are n_cells x 0.09 ha. NaN values are skipped. Regreen
-    share: cells with NBR(y+h) >= pre_nbr - k x sigma_pair among those with n_obs >= 3 in y+h.
+    wc_tree (bool). `flags`: bool grids for FLAG_SHARES. `inside` (AOI) and `mask` (forest, ADR
+    0023) are bool (y, x); a patch touching a cell outside either is flagged. `low_by` / `low_med`
+    are the first / cell-median date a cell was seen below the level. `nbr`, `n_obs` (t, y, x);
+    `sigma` (t-1,)
+    NBR per year pair; k unitless. Areas are n_cells x 0.09 ha. NaN values are skipped.
+    `sh_above_lvl_{h}y`: cells with NBR(y+h) >= pre_nbr - k x sigma_pair among those with
+    n_obs >= 3 in y+h (the level can be <= 0 NBR; not evidence of vegetation).
     """
     core = core_cells(pid)
     deep = deepest_cell(pid)
-    near_outside = ndimage.binary_dilation(~inside, structure=_structure(8))
-    near_outside[[0, -1], :] = True
-    near_outside[:, [0, -1]] = True
+    near_outside = _near(~inside)
+    near_unmasked = _near(~mask)
     touch = contacts(_dense(pid), 8)
     ids = [int(i) for i in np.unique(pid) if i > 0]
     year_of = {i: int(layers["drop_year"][pid == i][0]) for i in ids}
@@ -333,7 +337,7 @@ def patch_attributes(
             "year_from": y - 1,
             "year_to": y,
             "low_by": _date(days.min()) if days.size else None,
-            "low_median": _date(float(np.median(days))) if days.size else None,
+            "low_med": _date(float(np.median(days))) if days.size else None,
             "n_cells": cells,
             "area_ha": round(cells * CELL_HA, 2),
             "n_core": int((core & m).sum()),
@@ -362,15 +366,24 @@ def patch_attributes(
                 ok = (n_obs[t + h][m] >= ch.MIN_OBS) & np.isfinite(later) & np.isfinite(thr)
             else:
                 later, ok = np.full(cells, np.nan), np.zeros(cells, bool)
-            row[f"n_regreen_{h}y"] = int(ok.sum())
-            row[f"sh_regreen_{h}y"] = float((later[ok] >= thr[ok]).mean()) if ok.any() else np.nan
+            row[f"n_above_lvl_{h}y"] = int(ok.sum())
+            row[f"sh_above_lvl_{h}y"] = float((later[ok] >= thr[ok]).mean()) if ok.any() else np.nan
         post = _finite(v["post_nbr"])
         row["sh_post_neg"] = float((post < 0).mean()) if post.size else float("nan")
         row["at_aoi_edge"] = bool((near_outside & m).any())
+        row["at_mask_edge"] = bool((near_unmasked & m).any())
         row["adj_year_ids"] = ";".join(adj)
         row["row"], row["col"] = deep[i]
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def _near(outside: Bool) -> Bool:
+    """Return cells 8-adjacent to (or in) `outside`, plus the outer ring of the grid."""
+    out = ndimage.binary_dilation(outside, structure=_structure(8))
+    out[[0, -1], :] = True
+    out[:, [0, -1]] = True
+    return out
 
 
 def _dense(pid: NDArray[np.uint32]) -> I32:

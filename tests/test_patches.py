@@ -148,7 +148,7 @@ def _inputs():
     packed = ch.pack_flags(season_unconfirmed=season)
     flags = {name: ch.unpack_flags(packed, name) for name in P.FLAG_SHARES}
     nbr = np.full((6,) + shape, 0.1, np.float32)
-    nbr[4, 1, 1] = 0.6  # y + 1 for the 2003 patch: regreened
+    nbr[4, 1, 1] = 0.6  # y + 1 for the 2003 patch: above the level
     n_obs = np.full((6,) + shape, 5, np.uint16)
     n_obs[5, 1, 2] = 1  # y + 2 thin for one cell
     return pid, layers, flags, nbr, n_obs, years
@@ -158,24 +158,26 @@ def test_patch_attributes_against_hand_values():
     pid, layers, flags, nbr, n_obs, years = _inputs()
     inside = np.ones(pid.shape, bool)
     inside[4, 5] = False
+    mask = np.ones(pid.shape, bool)
+    mask[0, 2] = False  # touches patch 8 only
     t = P.patch_attributes(
-        pid, layers, flags, inside, nbr, n_obs, years, np.full(5, 0.05), 5.0
+        pid, layers, flags, inside, mask, nbr, n_obs, years, np.full(5, 0.05), 5.0
     ).set_index("pid")
     a = t.loc[8]
     assert a.patch_id == "2003-r001c001" and a.year_from == 2002 and a.year_to == 2003
-    assert a.low_by == "2003-01-01" and a.low_median == "2003-01-03"
+    assert a.low_by == "2003-01-01" and a.low_med == "2003-01-03"
     assert a.n_cells == 2 and a.area_ha == 0.18 and a.n_core == 0
     assert a.drop_mean == pytest.approx(0.5) and a.drop_max == pytest.approx(0.6)
     assert a.slope_mean == 20.0 and np.isnan(a.slope_core)
     assert a.shadow_share == pytest.approx(0.3)
     assert a.sh_season_unc == 0.5 and a.sh_dip == 0.0 and a.sh_wc_tree == 0.5
     assert a.rec_slope == pytest.approx(0.05) and a.n_rec_cells == 1
-    assert a.n_regreen_1y == 2 and a.sh_regreen_1y == 0.5  # threshold 0.7 - 5 x 0.05 = 0.45
-    assert a.n_regreen_2y == 1 and a.sh_regreen_2y == 0.0
-    assert a.sh_post_neg == 0.5 and not a.at_aoi_edge
+    assert a.n_above_lvl_1y == 2 and a.sh_above_lvl_1y == 0.5  # threshold 0.7 - 5 x 0.05 = 0.45
+    assert a.n_above_lvl_2y == 1 and a.sh_above_lvl_2y == 0.0
+    assert a.sh_post_neg == 0.5 and not a.at_aoi_edge and a.at_mask_edge
     b = t.loc[29]
-    assert b.at_aoi_edge and pd.isna(b.low_by) and b.n_regreen_2y == 0
-    assert np.isnan(b.sh_regreen_2y)  # y + 2 is beyond the series
+    assert b.at_aoi_edge and not b.at_mask_edge and pd.isna(b.low_by) and b.n_above_lvl_2y == 0
+    assert np.isnan(b.sh_above_lvl_2y)  # y + 2 is beyond the series
 
 
 def test_adjacent_year_ids_are_listed():
@@ -183,7 +185,16 @@ def test_adjacent_year_ids_are_listed():
     pid[2, 2] = 15
     layers["drop_year"][2, 2] = 2004
     t = P.patch_attributes(
-        pid, layers, flags, np.ones(pid.shape, bool), nbr, n_obs, years, np.full(5, 0.05), 5.0
+        pid,
+        layers,
+        flags,
+        np.ones(pid.shape, bool),
+        np.ones(pid.shape, bool),
+        nbr,
+        n_obs,
+        years,
+        np.full(5, 0.05),
+        5.0,
     ).set_index("pid")
     assert t.loc[8].adj_year_ids == "2004-r002c002"
     assert t.loc[15].adj_year_ids == "2003-r001c001"
