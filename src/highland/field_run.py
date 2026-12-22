@@ -463,6 +463,72 @@ def _field_files(field_dir: Path) -> list[Path]:
     return files
 
 
+README = """# outputs/M1.9: field-check sheet
+
+Produced by `python -m highland.field_run` (stages osm, design, bundle, sheet, readme; cached in
+`meta/`; `--force` recomputes and keeps the OSM snapshot). Inputs: outputs/M1.6, M1.7, M1.8.
+All files here are git-ignored. The committed sample is in `data/field/design/`.
+
+| path | what |
+|---|---|
+| `osm/` (`overpass.json`, `roads.geojson`, `meta.json`) | OSM ways ({osm_time}) |
+| `design/` | targets and unit polygons: {n_units} units, seed {seed} |
+| `design/component_distances.csv` | distance (m) from every M1.7 component to a way |
+| `qfield/highland_field.gpkg` | QField layers, empty observation layers and default forms |
+| `qfield/basemap_s2_2026_SWM.tif` | display basemap: S2 SWM 2026 true colour with hillshade |
+| `sheet/index.html` | printable sheet (print to PDF, A4) |
+| `field_check_<date>.md`, `confusion.csv` | after the trip (stage `compare`) |
+
+OSM answered by {endpoint}.
+Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie inside it.
+
+| stratum | frame N | drawn n |
+|---|---|---|
+{rows}
+
+Data and licences: map data from OpenStreetMap (https://www.openstreetmap.org/copyright), Open
+Database License; nothing from OSM is committed except each target's distance to the nearest way
+and that way's type. Contains modified Copernicus Sentinel data 2026. {dem}
+Environment: {env}.
+"""
+
+
+def readme_stage(out: Path) -> dict[str, Any]:
+    """Write README.md, run_summary.json and the environment export."""
+    from highland.patches_run import export_environment
+    from highland.viewer import DEM_LIABILITY, DEM_NOTICE
+
+    _, _, design = load_design(out)
+    meta = json.loads((out / "osm" / "meta.json").read_text())
+    results = {
+        name: json.loads((out / "meta" / f"{name}.json").read_text())["result"]
+        for name in ("bundle", "sheet")
+        if (out / "meta" / f"{name}.json").exists()
+    }
+    env = export_environment(out / "environment.explicit.txt")
+    rows = "\n".join(
+        f"| {k} {v['label']} | {v['N']} | {v['n']} |" for k, v in design["strata"].items()
+    )
+    (out / "README.md").write_text(
+        README.format(
+            osm_time=meta["timestamp_osm_base"],
+            endpoint=meta["endpoint"],
+            n_units=sum(v["n"] for v in design["strata"].values()),
+            seed=design["seed"],
+            x=design["access_x_m"],
+            share=design["share_forest_start_cells_within_x"],
+            rows=rows,
+            dem=f"{DEM_NOTICE} {DEM_LIABILITY}",
+            env=env,
+        ),
+        encoding="utf-8",
+    )
+    osm = {k: meta[k] for k in ("endpoint", "timestamp_osm_base", "sha256", "n_ways", "bytes")}
+    summary = {"schema": SCHEMA, "design": design, "osm": osm, **results}
+    _write_json(out / "run_summary.json", summary)
+    return summary
+
+
 def run(
     root: Path,
     stages: Sequence[str] = STAGES,
@@ -524,6 +590,8 @@ def run(
         res["sheet"] = stage(
             out, "sheet", params, lambda: sheet_stage(out, root), ("sheet/index.html",), force
         )
+    if "readme" in stages:
+        res["readme"] = readme_stage(out)
     if "compare" in stages:
         res["compare"] = compare_stage(out, root)
     return res
