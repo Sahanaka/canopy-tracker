@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 import pyogrio
 import pytest
 import shapely
@@ -224,3 +225,29 @@ def test_basemap_rgb_marks_no_data() -> None:
     img = F.basemap_rgb(rgb, 0.0, 0.2, shade)
     assert img.dtype == np.uint8 and (img[:, 0, 0] == 0).all()
     assert img[0, 0, 1] == 128 and img[0, 1, 0] == 76 and img[0, 1, 1] == 128
+
+
+def test_sheet_lists_every_target_and_credits_osm(tmp_path: Path) -> None:
+    units, detected, mask, transform, aoi, road = _design_inputs()
+    pops, _ = F.populations(units, detected, mask, transform, aoi, road)
+    sample = F.draw_all(pops, {"S1": None, "S2": 1, "S3a": 2, "S3b": 2}, seed=1)
+    targets = F.target_points(sample)
+    targets["elev_diff_m"], targets["max_slope_deg"] = 3.0, 10.0
+    patches = pd.DataFrame({"patch_id": units.unit_id, "sh_grass_wc": [0.9, 0.0, 0.0]})
+    base = (np.full((3, 60, 180), 100, np.uint8), Affine(10, 0, X0, 0, -10, Y0))
+    page = F.render_sheet(
+        targets, sample, road, patches, base, (X0, Y0 - 600, X0 + 1800, Y0), tmp_path
+    ).read_text()
+    for r in targets.itertuples():
+        assert r.target_id in page and f"{r.lat:.6f}, {r.lon:.6f}" in page
+        assert (tmp_path / "maps" / f"{r.target_id}.png").exists()
+    assert F.OSM_CREDIT in page
+    assert "WorldCover maps it as grass" in page
+
+
+def test_area_labels() -> None:
+    assert F.area_labels(np.array([1, 50, 99]), np.array([99, 50, 1]), (0, 0, 100, 100)) == [
+        "NW",
+        "C",
+        "SE",
+    ]

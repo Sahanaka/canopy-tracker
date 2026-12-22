@@ -376,6 +376,36 @@ def bundle_stage(out: Path, root: Path) -> dict[str, Any]:
     }
 
 
+def sheet_stage(out: Path, root: Path) -> dict[str, Any]:
+    """Write sheet/index.html and sheet/maps/*.png."""
+    targets, units, design = load_design(out)
+    patches = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv")
+    bounds = to_utm(load_aoi()).total_bounds
+    intro = (
+        f"{len(targets)} units, seed {design['seed']}, access cut-off {design['access_x_m']:.0f} m "
+        "from a mapped road or path (OpenStreetMap snapshot "
+        f"{design['osm']['timestamp_osm_base']}). Heights and slopes come from a surface model "
+        "that includes the canopy."
+    )
+    path = F.render_sheet(
+        targets,
+        units,
+        load_roads(out),
+        patches,
+        display_basemap(root),
+        bounds,
+        out / "sheet",
+        intro,
+    )
+    maps = list((out / "sheet" / "maps").glob("*.png"))
+    return {
+        "html_bytes": path.stat().st_size,
+        "n_maps": len(maps),
+        "maps_bytes": sum(m.stat().st_size for m in maps),
+        "n_units": len(targets),
+    }
+
+
 def run(
     root: Path,
     stages: Sequence[str] = STAGES,
@@ -427,6 +457,15 @@ def run(
             lambda: bundle_stage(out, root),
             (f"qfield/{F.GPKG_NAME}", f"qfield/basemap_{BASEMAP_STEM}.tif"),
             force,
+        )
+    if "sheet" in stages:
+        params = {
+            "schema": SCHEMA,
+            "targets": _sha(out / "design" / "targets.geojson"),
+            "design": _sha(out / "design" / "design.json"),
+        }
+        res["sheet"] = stage(
+            out, "sheet", params, lambda: sheet_stage(out, root), ("sheet/index.html",), force
         )
     return res
 

@@ -5,6 +5,8 @@ Metric work is in EPSG:32644 (metres); exports are EPSG:4326. Nothing here touch
 
 from __future__ import annotations
 
+import base64
+import html
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -510,3 +512,212 @@ def basemap_rgb(
     factor = np.where(np.isfinite(shade), 0.6 + 0.4 * np.nan_to_num(shade) / 255.0, 1.0)
     img = np.clip(np.rint(scaled * factor * 255), 1, 255).astype(np.uint8)
     return img * ok
+
+
+# ---- printable sheet -----------------------------------------------------------------------------
+
+OSM_CREDIT = "Map data from OpenStreetMap, https://www.openstreetmap.org/copyright"
+MAP_HALF_M = 200.0  # smallest half-width of a sheet map
+NO_CORE_MARGIN_M = 15.0  # target of a patch with no core cell: one half cell from the edge
+SAFETY: tuple[str, ...] = (
+    "Ask the owner or estate manager before entering land. Never enter without permission.",
+    "Do not photograph homes or people, and do not record names.",
+    "Tell someone your route and when you expect to be back. Do not take a slope you cannot "
+    "climb down again; mark the unit as unsafe instead.",
+    "Land that is private: record the point in the observations_private layer.",
+)
+CHECKLIST: tuple[str, ...] = (
+    "stumps",
+    "slash",
+    "burn marks",
+    "replanting",
+    "current cover",
+    "photos",
+)
+
+
+def unit_notes(patches: pd.DataFrame, ids: Sequence[str], margins: Sequence[float]) -> list[str]:
+    """Return one note per unit id from the M1.7 attribute table (weak, tea, grass, margin)."""
+    table = patches.set_index("patch_id")
+    out = []
+    for uid, margin in zip(ids, margins, strict=True):
+        notes = []
+        if uid in WEAK_PATCH_IDS:
+            notes.append("weak detection (ADR 0029)")
+        if uid in TEA_NOTE_IDS:
+            notes.append(
+                "NBR fell for one year only and it may be tea pruning: look for pruned tea"
+            )
+        if uid in table.index and table.loc[uid, "sh_grass_wc"] > 0.5:
+            notes.append("WorldCover maps it as grass: look for stumps or slash")
+        if not uid.startswith("ctl-") and margin <= NO_CORE_MARGIN_M:
+            notes.append(
+                f"target only {margin:.0f} m from the edge: check in QField that you are inside"
+            )
+        out.append("; ".join(notes))
+    return out
+
+
+def area_labels(x: NDArray, y: NDArray, bounds: Sequence[float]) -> list[str]:
+    """Return a 3 x 3 compass cell (NW ... SE, C) of each UTM point within (w, s, e, n) metres."""
+    w, s, e, n = bounds
+    col = np.clip(((np.asarray(x) - w) / (e - w) * 3).astype(int), 0, 2)
+    row = np.clip(((n - np.asarray(y)) / (n - s) * 3).astype(int), 0, 2)
+    names = (("NW", "N", "NE"), ("W", "C", "E"), ("SW", "S", "SE"))
+    return [names[r][c] for r, c in zip(row, col, strict=True)]
+
+
+def _map_png(
+    path: Path,
+    target: tuple[float, float],
+    unit: shapely.Geometry,
+    roads: gpd.GeoDataFrame,
+    basemap: NDArray[np.uint8],
+    transform: Affine,
+) -> None:
+    """Write one north-up map (EPSG:32644) of a unit with the target, ways and a 100 m bar."""
+    import matplotlib
+
+    matplotlib.use("Agg", force=False)
+    import matplotlib.pyplot as plt
+
+    x, y = target
+    w, s, e, n = unit.bounds
+    half = max(MAP_HALF_M, (e - w) / 2 + 100, (n - s) / 2 + 100)
+    _, ny, nx = basemap.shape
+    extent = (transform.c, transform.c + nx * transform.a, transform.f + ny * transform.e,
+              transform.f)  # fmt: skip
+    fig = plt.figure(figsize=(3.0, 3.0), dpi=100)
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.imshow(basemap.transpose(1, 2, 0), extent=extent, interpolation="nearest")
+    near = roads[roads.intersects(shapely.box(x - half, y - half, x + half, y + half))]
+    for r in near.itertuples():
+        path_like = r.highway in PATH_VALUES or r.highway == "track"
+        xs, ys = r.geometry.xy
+        ax.plot(xs, ys, color="white", lw=1.2 if path_like else 2.4, ls="--" if path_like else "-")
+    gpd.GeoSeries([unit]).boundary.plot(ax=ax, color="#F0E442", linewidth=1.8)
+    ax.plot(x, y, marker="+", ms=14, mew=2.2, color="#D55E00")
+    bx, by = x - half * 0.9, y - half * 0.88
+    ax.plot([bx, bx + 100], [by, by], color="black", lw=4)
+    ax.plot([bx, bx + 100], [by, by], color="white", lw=2)
+    ax.text(bx + 50, by + half * 0.05, "100 m", color="white", ha="center", fontsize=8)
+    ax.text(x + half * 0.86, y + half * 0.84, "N", color="white", ha="center", fontsize=10)
+    ax.set_xlim(x - half, x + half)
+    ax.set_ylim(y - half, y + half)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+
+
+def _when(year: Any) -> str:
+    return "no detection" if pd.isna(year) else f"event in {int(year) - 1} or {int(year)}"
+
+
+def _card(r: Any, note: str, area: str, png: bytes) -> str:
+    esc = html.escape
+    what = f"{STRATUM_LABELS[r.stratum]} ({r.stratum})"
+    boxes = " ".join(f"&#9744; {c}" for c in CHECKLIST)
+    way = f"{r.road_dist_m:.0f} m to nearest {esc(str(r.road_highway))} (straight line)"
+    rows = (
+        ("Visit order", f"{r.visit_order} of {r.sample_n} in {r.stratum}"),
+        ("Map says", f"{_when(r.year)}; {r.area_ha:.2f} ha"),
+        ("Lat, lon", f"{r.lat:.6f}, {r.lon:.6f}"),
+        ("UTM 44N", f"{r.x:.0f} E, {r.y:.0f} N"),
+        ("Margin", f"{r.edge_margin_m:.0f} m from target to unit edge"),
+        ("Access", way),
+        (
+            "Line to it",
+            f"{r.elev_diff_m:+.0f} m height, steepest {r.max_slope_deg:.0f}&deg; (DSM, indicative)",
+        ),
+    )
+    body = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows)
+    note_html = f'<p class="note">Note: {esc(note)}</p>' if note else ""
+    data = base64.b64encode(png).decode("ascii")
+    return (
+        f'<section class="card"><h2>{esc(r.target_id)} <small>{what}, area {area}</small></h2>'
+        f'<div class="row"><img src="data:image/png;base64,{data}" alt="map of {esc(r.target_id)}">'
+        f"<div><table>{body}</table>{note_html}<p>{boxes}</p>"
+        '<p class="write">opened: yes / no / unsure&emsp;removal type: ________<br>'
+        "class: ________&emsp;visit_status: ________</p></div></div></section>"
+    )
+
+
+_CSS = """
+@page { size: A4; margin: 10mm; }
+body { font-family: sans-serif; font-size: 10pt; max-width: 190mm; margin: auto; color: #000; }
+h1 { font-size: 15pt; } h2 { font-size: 11pt; margin: 0 0 4px; }
+.card { border: 1px solid #000; padding: 6px; margin: 0 0 6px; height: 128mm; overflow: hidden;
+        break-inside: avoid; }
+.row { display: flex; gap: 8px; } .row img { width: 75mm; height: 75mm; }
+table { border-collapse: collapse; } th, td { text-align: left; padding: 1px 6px 1px 0;
+        vertical-align: top; } .index td, .index th { border: 1px solid #999; padding: 1px 4px; }
+.note { font-weight: bold; } .write { line-height: 2.2; }
+.safety { border: 2px solid #000; padding: 4px 10px; }
+.front { break-after: page; }
+"""
+
+
+def render_sheet(
+    targets: gpd.GeoDataFrame,
+    units: gpd.GeoDataFrame,
+    roads: gpd.GeoDataFrame,
+    patches: pd.DataFrame,
+    basemap: tuple[NDArray[np.uint8], Affine],
+    aoi_bounds_utm: Sequence[float],
+    dest: Path,
+    intro: str = "",
+) -> Path:
+    """Write sheet/index.html (self-contained; print to PDF) and maps/*.png; return the html path.
+
+    `targets` has the design columns plus elev_diff_m and max_slope_deg; `units` holds the sampled
+    polygons; `patches` is the M1.7 patches.csv; `basemap` is (3, y, x) uint8 and its transform.
+    """
+    dest = Path(dest)
+    (dest / "maps").mkdir(parents=True, exist_ok=True)
+    polys = dict(zip(units.unit_id, units.to_crs(WORK_CRS).geometry, strict=True))
+    ways = eligible_ways(roads)
+    t = pd.DataFrame(targets.drop(columns="geometry")).copy()
+    t["area"] = area_labels(t.x.to_numpy(), t.y.to_numpy(), aoi_bounds_utm)
+    t["note"] = unit_notes(patches, t.target_id, t.edge_margin_m)
+    t = t.sort_values(["area", "stratum", "visit_order"]).reset_index(drop=True)
+    cards = []
+    for r in t.itertuples():
+        png = dest / "maps" / f"{r.target_id}.png"
+        _map_png(png, (r.x, r.y), polys[r.target_id], ways, *basemap)
+        cards.append(_card(r, r.note, r.area, png.read_bytes()))
+    index = "".join(
+        f"<tr><td>{r.stratum}</td><td>{r.visit_order}</td><td>{html.escape(r.target_id)}</td>"
+        f"<td>{r.area}</td><td>{r.road_dist_m:.0f}</td><td>&#9744;</td></tr>"
+        for r in t.sort_values(["stratum", "visit_order"]).itertuples()
+    )
+    safety = "".join(f"<li>{s}</li>" for s in SAFETY)
+    page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>M1.9 field-check sheet</title>
+<style>{_CSS}</style></head><body>
+<div class="front"><h1>Field-check sheet (M1.9)</h1>
+<p>{html.escape(intro)}</p>
+<div class="safety"><h2>Safety and permission</h2><ul>{safety}</ul></div>
+<p><b>Order.</b> Within each stratum (S1, S2, S3a, S3b) take the units in visit order, so that the
+ones you finish are still a random sample if you stop early. Cards are grouped by area
+(NW ... SE) to help plan a day; never drop a unit because it is awkward: record why in
+visit_status (visited, no_access, unsafe, not_attempted).</p>
+<p><b>At each unit.</b> Stand inside it, at least your GPS accuracy from its edge; judge the 30 m
+around you; record opened (stumps, slash, gap) of any age, removal type, replanting and the
+current cover. In the maps: yellow = unit, orange cross = target, white = road, dashed = track or
+path.</p>
+<p>2D map of the layers on a computer: <code>python -m highland.viewer serve</code>.
+3D views are for viewing, never for measuring.</p>
+<p>{OSM_CREDIT}. Contains modified Copernicus Sentinel data 2026. Terrain: produced using
+Copernicus WorldDEM-30 &copy; DLR e.V. 2010-2014 and &copy; Airbus Defence and Space GmbH
+2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+</div>
+<div class="front"><h2>Checklist of units ({len(t)})</h2>
+<table class="index"><tr><th>stratum</th><th>order</th><th>id</th><th>area</th>
+<th>m to way</th><th>done</th></tr>{index}</table></div>
+{"".join(cards)}
+<p>{OSM_CREDIT}.</p></body></html>
+"""
+    out = dest / "index.html"
+    out.write_text(page, encoding="utf-8")
+    return out
