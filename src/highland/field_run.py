@@ -15,6 +15,7 @@ import json
 import logging
 import time
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ from highland.viewer import below_floor
 
 log = logging.getLogger(__name__)
 
-SCHEMA = 1
+SCHEMA = 2
 ENDPOINTS: tuple[str, ...] = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -41,33 +42,19 @@ ATTEMPTS = (1, 8)  # tries per endpoint: the mirror often answers with a transie
 RETRY_S = 45.0
 BBOX_BUFFER_M = 1000.0  # ADR 0035
 USER_AGENT = "highland-canopy"
+OSM_FILES = ("osm/overpass.json", "osm/roads.geojson", "osm/meta.json")
 STAGES = ("osm", "design", "bundle", "sheet", "readme")
 BASEMAP_STEM = "s2_2026_SWM"  # ADR 0031 window
 TEMPLATE = Path("docs/field/qfield/highland_field.qgz")  # built in QGIS by the owner (ADR 0037)
-# columns of the committed sample: ids and coordinates from our outputs, plus distance and way type
-COMMITTED_COLUMNS = (
-    "target_id",
-    "stratum",
-    "visit_order",
-    "year",
-    "n_cells",
-    "area_ha",
-    "weak",
-    "x",
-    "y",
-    "lon",
-    "lat",
-    "edge_margin_m",
-    "road_dist_m",
-    "road_highway",
-    "frame_n",
-    "sample_n",
-    "pi",
-)
+# columns of the committed sample: neutral ids and coordinates from our own outputs, nothing from
+# OpenStreetMap; the mapping to map ids and strata is in design.json
+COMMITTED_COLUMNS = ("target_id", "visit_order", "x", "y", "lon", "lat", "edge_margin_m")
 ATTRIBUTION = (
-    "Road distance and way type derived from map data from OpenStreetMap "
-    "(https://www.openstreetmap.org/copyright), available under the Open Database License."
+    "access_x_m and share_forest_start_cells_within_* are derived from map data from "
+    "OpenStreetMap (https://www.openstreetmap.org/copyright), available under the Open Database "
+    "License."
 )
+ZONE_DISTANCES_M = (200.0, 305.1)  # context for X: round 200 m and the kept-target p90
 
 
 def _sha(path: Path) -> str:
@@ -92,8 +79,8 @@ def fetch_overpass(
     endpoints: Sequence[str] = ENDPOINTS,
     attempts: Sequence[int] = ATTEMPTS,
     wait_s: float = RETRY_S,
-) -> tuple[bytes, str]:
-    """Return (response bytes, endpoint) of an Overpass query, trying each endpoint in turn."""
+) -> tuple[bytes, str, int]:
+    """Return (response bytes, endpoint, HTTP status) of an Overpass query, trying each endpoint."""
     import requests
 
     errors = []
@@ -105,7 +92,7 @@ def fetch_overpass(
                 )
                 r.raise_for_status()
                 F.parse_overpass(r.json())  # a 200 can still carry a server error
-                return r.content, url
+                return r.content, url, r.status_code
             except (requests.RequestException, ValueError, KeyError) as exc:
                 errors.append(f"{url}: {type(exc).__name__}")
                 log.warning("Overpass %s, try %d failed: %s", url, i + 1, type(exc).__name__)
@@ -118,7 +105,8 @@ def osm_stage(out: Path, query: str) -> dict[str, Any]:
     """Download the highway ways and write osm/overpass.json, roads.geojson and meta.json."""
     from highland.io import write_geojson
 
-    body, url = fetch_overpass(query)
+    body, url, status = fetch_overpass(query)
+    retrieved = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     js = json.loads(body)
     roads = F.parse_overpass(js)
     d = out / "osm"
@@ -127,6 +115,8 @@ def osm_stage(out: Path, query: str) -> dict[str, Any]:
     write_geojson(roads, d / "roads.geojson", precision=7)
     meta = {
         "endpoint": url,
+        "retrieved_utc": retrieved,
+        "http_status": status,
         "query": query,
         "timestamp_osm_base": js["osm3s"]["timestamp_osm_base"],
         "sha256": hashlib.sha256(body).hexdigest(),
@@ -137,6 +127,27 @@ def osm_stage(out: Path, query: str) -> dict[str, Any]:
     }
     _write_json(d / "meta.json", meta)
     return meta
+
+
+def osm_cached(out: Path, query: str) -> bool:
+    """Return True if a snapshot of exactly this query is on disk; it is then never re-fetched."""
+    if not all((out / f).exists() for f in OSM_FILES):
+        return False
+    return json.loads((out / "osm" / "meta.json").read_text()).get("query") == query
+
+
+def backfill_meta(out: Path) -> None:
+    """Add retrieval time and status to a meta.json written before they were recorded."""
+    path = out / "osm" / "meta.json"
+    meta = json.loads(path.read_text())
+    if "retrieved_utc" in meta:
+        return
+    mtime = (out / "osm" / "overpass.json").stat().st_mtime
+    meta["retrieved_utc"] = datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    meta["retrieved_utc_source"] = "modification time of overpass.json"
+    meta["http_status"] = None
+    meta["http_status_note"] = "not recorded; the response passed requests' raise_for_status"
+    _write_json(path, meta)
 
 
 def load_roads(out: Path) -> gpd.GeoDataFrame:
@@ -204,9 +215,22 @@ def _profiles(targets: gpd.GeoDataFrame, units: gpd.GeoDataFrame, root: Path) ->
     return pd.DataFrame(rows, index=targets.index)
 
 
-def _same_sample(a: gpd.GeoDataFrame, b: gpd.GeoDataFrame) -> bool:
-    cols = ["target_id", "stratum", "visit_order"]
-    return a[cols].reset_index(drop=True).astype(str).equals(b[cols].astype(str))
+def design_units(design: dict[str, Any]) -> pd.DataFrame:
+    """Return the id mapping of design.json (one row per neutral target_id)."""
+    rows = [{"target_id": k} | v for k, v in design.get("units", {}).items()]
+    out = pd.DataFrame(rows)
+    if len(out):
+        out["year"] = out.year.astype("Int16")
+    return out
+
+
+def _same_sample(design: dict[str, Any], targets: pd.DataFrame) -> bool:
+    old = design_units(design)
+    if old.empty:
+        return False
+    cols = ["target_id", "real_id", "stratum", "stratum_order", "visit_order"]
+    a = old[cols].sort_values("target_id").astype(str).to_numpy()
+    return np.array_equal(a, targets[cols].sort_values("target_id").astype(str).to_numpy())
 
 
 def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any]:
@@ -222,12 +246,13 @@ def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any
         units, grid["detected"], grid["mask"], grid["transform"], aoi_utm, roads
     )
     sample = F.draw_all(pops)
-    targets = F.target_points(sample)
-    targets = targets.join(_profiles(targets, sample, root))
+    plain = F.target_points(sample)
+    plain = plain.join(_profiles(plain, sample, root))
+    targets = F.assign_blind_ids(plain)
 
     committed = root / "data" / "field" / "design"
-    have = committed / "targets_M1.9.geojson"
-    if have.exists() and not resample and not _same_sample(gpd.read_file(have), targets):
+    have = committed / "design.json"
+    if have.exists() and not resample and not _same_sample(json.loads(have.read_text()), targets):
         raise RuntimeError(
             f"the new sample differs from {have}. If the trip has not started, rerun with "
             "--resample; otherwise keep the committed sample (restore the same OSM snapshot)."
@@ -236,9 +261,12 @@ def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any
     d = out / "design"
     d.mkdir(parents=True, exist_ok=True)
     write_geojson(targets, d / "targets.geojson")
-    write_geojson(
-        sample[["unit_id", "stratum", "year", "n_cells", "weak", "geometry"]], d / "units.geojson"
-    )
+    neutral = dict(zip(targets.real_id, targets.target_id, strict=True))
+    outlines = sample[["unit_id", "stratum", "year", "n_cells", "weak", "geometry"]].copy()
+    outlines = outlines.rename(columns={"unit_id": "real_id"})
+    outlines.insert(0, "unit_id", outlines.real_id.map(neutral))
+    write_geojson(outlines.sort_values("unit_id"), d / "units.geojson")
+    F.gps_rejection_table().to_csv(d / "gps_rejection.csv", index=False, float_format="%.4f")
 
     # access distances of every component, and of every forest-start cell (share inside X)
     all_pts = gpd.GeoSeries(shapely.points(units.x, units.y), crs=WORK_CRS)
@@ -261,27 +289,52 @@ def design_stage(out: Path, root: Path, resample: bool = False) -> dict[str, Any
         }
         for k in F.STRATA
     }
+    final = json.loads((root / "outputs" / "M1.6" / "run_summary.json").read_text())["final"]
+    mapping = {
+        t.target_id: {
+            "real_id": t.real_id,
+            "stratum": t.stratum,
+            "year": None if pd.isna(t.year) else int(t.year),
+            "weak": bool(t.weak),
+            "pi": float(t.pi),
+            "stratum_order": int(t.stratum_order),
+            "visit_order": int(t.visit_order),
+        }
+        for t in targets.itertuples()
+    }
+    outside = units[~units.kept.astype(bool) & ~units.unit_id.isin(pops["S2"].unit_id)]
+    far = dist.set_index("unit_id").road_dist_m
     design = {
         "schema": SCHEMA,
         "task": "M1.9",
         "seed": F.SEED,
         "access_x_m": round(x_max, 1),
         "share_forest_start_cells_within_x": float((cell_dist <= x_max).mean()),
+        **{
+            f"share_forest_start_cells_within_{v:g}m": float((cell_dist <= v).mean())
+            for v in ZONE_DISTANCES_M
+        },
+        "s2_outside_zone": {u: round(float(far[u]), 1) for u in outside.unit_id},
         "n_forest_start_cells": int(grid["mask"].sum()),
         "strata": strata,
         "n_components": {"kept": int(units.kept.sum()), "below_floor": int((~units.kept).sum())},
-        "first_drop_year": json.loads((root / "outputs" / "M1.6" / "run_summary.json").read_text())[
-            "final"
-        ]["first_drop_year"],
+        "first_drop_year": final["first_drop_year"],
+        "last_drop_year": max(int(y) for y in final["year_histogram"]),
+        "precision": F.zone_precision(
+            {k: v["N"] for k, v in strata.items()},
+            {k: v["n"] for k, v in strata.items()},
+            final["area_ha"],
+        ),
         "osm": {k: meta[k] for k in ("endpoint", "timestamp_osm_base", "sha256", "query")},
         "inputs_sha256": design_inputs(root),
+        "units": mapping,
         "attribution": ATTRIBUTION,
     }
     _write_json(d / "design.json", design)
 
     committed.mkdir(parents=True, exist_ok=True)
-    write_geojson(targets[[*COMMITTED_COLUMNS, "geometry"]], have)
-    _write_json(committed / "design.json", design)
+    write_geojson(targets[[*COMMITTED_COLUMNS, "geometry"]], committed / "targets_M1.9.geojson")
+    _write_json(have, design)
     return design
 
 
@@ -333,20 +386,23 @@ def bundle_stage(out: Path, root: Path) -> dict[str, Any]:
     from highland.io import write_cog
     from highland.viewer import DEM_LIABILITY, DEM_NOTICE
 
-    targets, units, _ = load_design(out)
+    targets, units, design = load_design(out)
     aoi = load_aoi()
-    kept = gpd.read_file(root / "outputs" / "M1.7" / "patches.geojson")
     roads = F.eligible_ways(load_roads(out))
-    below = units[units.stratum == "S2"].rename(columns={"unit_id": "patch_id"})
+    keep = ["target_id", "visit_order", "lon", "lat", "road_dist_m", "road_highway", "geometry"]
     layers = {
-        "targets": targets.assign(visit_status="not_attempted", visit_note=""),
-        "patches": kept[["patch_id", "year", "year_from", "year_to", "area_ha", "geometry"]],
-        "below_floor_sampled": below[["patch_id", "year", "n_cells", "geometry"]],
+        # neutral ids only: nothing here says which units the map flags (ADR 0034)
+        "targets": targets.sort_values("target_id")[keep].assign(
+            visit_status="not_attempted", visit_note=""
+        ),
+        "units": units.sort_values("unit_id")[["unit_id", "geometry"]].rename(
+            columns={"unit_id": "target_id"}
+        ),
         "aoi": aoi[["geometry"]],
         "roads_osm": roads,
     }
     dest = out / "qfield"
-    path = F.write_qfield_bundle(dest, layers)
+    path = F.write_qfield_bundle(dest, layers, design["osm"]["timestamp_osm_base"])
     img, transform = display_basemap(root)
     base = dest / f"basemap_{BASEMAP_STEM}.tif"
     year = BASEMAP_STEM.split("_")[1]
@@ -378,23 +434,14 @@ def bundle_stage(out: Path, root: Path) -> dict[str, Any]:
 def sheet_stage(out: Path, root: Path) -> dict[str, Any]:
     """Write sheet/index.html and sheet/maps/*.png."""
     targets, units, design = load_design(out)
-    patches = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv")
     bounds = to_utm(load_aoi()).total_bounds
     intro = (
-        f"{len(targets)} units, seed {design['seed']}, access cut-off {design['access_x_m']:.0f} m "
-        "from a mapped road or path (OpenStreetMap snapshot "
-        f"{design['osm']['timestamp_osm_base']}). Heights and slopes come from a surface model "
-        "that includes the canopy."
+        f"{len(targets)} units, access cut-off {design['access_x_m']:.0f} m from a mapped road or "
+        f"path (OpenStreetMap snapshot {design['osm']['timestamp_osm_base']}). Heights and slopes "
+        "come from a surface model that includes the canopy."
     )
     path = F.render_sheet(
-        targets,
-        units,
-        load_roads(out),
-        patches,
-        display_basemap(root),
-        bounds,
-        out / "sheet",
-        intro,
+        targets, units, load_roads(out), display_basemap(root), bounds, out / "sheet", intro
     )
     maps = list((out / "sheet" / "maps").glob("*.png"))
     return {
@@ -411,7 +458,7 @@ def sample_polygons(root: Path, targets: pd.DataFrame) -> gpd.GeoDataFrame:
     polys = dict(zip(units.unit_id, units.geometry, strict=True))
     tr = grid["transform"]
     geoms = []
-    for uid in targets.target_id:
+    for uid in targets.real_id:
         if uid.startswith("ctl-"):
             row, col = int(uid[5:8]), int(uid[9:12])
             x0, y0 = tr.c + col * tr.a, tr.f + row * tr.e
@@ -419,6 +466,15 @@ def sample_polygons(root: Path, targets: pd.DataFrame) -> gpd.GeoDataFrame:
         else:
             geoms.append(polys[uid])
     return gpd.GeoDataFrame({"unit_id": list(targets.target_id)}, geometry=geoms, crs=WORK_CRS)
+
+
+def committed_targets(design_dir: Path, design: dict[str, Any]) -> pd.DataFrame:
+    """Join the committed target coordinates with the id mapping of design.json."""
+    points = gpd.read_file(design_dir / "targets_M1.9.geojson")
+    mapping = design_units(design).drop(columns="visit_order")
+    return pd.DataFrame(points.drop(columns="geometry")).merge(
+        mapping, on="target_id", validate="1:1"
+    )
 
 
 def compare_stage(out: Path, root: Path) -> dict[str, Any]:
@@ -433,19 +489,22 @@ def compare_stage(out: Path, root: Path) -> dict[str, Any]:
     if points.empty:
         return {"status": "no_field_files"}
     design_dir = root / "data" / "field" / "design"
-    targets = gpd.read_file(design_dir / "targets_M1.9.geojson")
     design = json.loads((design_dir / "design.json").read_text())
+    targets = committed_targets(design_dir, design)
     exports = sorted(design_dir.glob("visits_*.geojson"))
     visits = gpd.read_file(exports[-1]) if exports else None
-    known = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv").patch_id
+    patches = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv")
+    caveats = F.unit_caveats(patches, targets.real_id)
     report, table = F.compare_report(
         points,
         targets,
         sample_polygons(root, targets),
-        list(known),
+        list(patches.patch_id),
         {k: v["N"] for k, v in design["strata"].items()},
         design["first_drop_year"],
+        design["last_drop_year"],
         visits,
+        dict(zip(targets.target_id, caveats, strict=True)),
     )
     out.mkdir(parents=True, exist_ok=True)
     day = points.observed_at.max().tz_convert("Asia/Colombo").date()
@@ -473,6 +532,7 @@ All files here are git-ignored. The committed sample is in `data/field/design/`.
 | `osm/` (`overpass.json`, `roads.geojson`, `meta.json`) | OSM ways ({osm_time}) |
 | `design/` | targets and unit polygons: {n_units} units, seed {seed} |
 | `design/component_distances.csv` | distance (m) from every M1.7 component to a way |
+| `design/gps_rejection.csv` | probability that a fix at the target is rejected (ADR 0036) |
 | `qfield/highland_field.gpkg` | QField layers, empty observation layers and default forms |
 | `qfield/basemap_s2_2026_SWM.tif` | display basemap: S2 SWM 2026 true colour with hillshade |
 | `sheet/index.html` | printable sheet (print to PDF, A4) |
@@ -486,8 +546,12 @@ Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie ins
 {rows}
 
 Data and licences: map data from OpenStreetMap (https://www.openstreetmap.org/copyright), Open
-Database License; nothing from OSM is committed except each target's distance to the nearest way
-and that way's type. Contains modified Copernicus Sentinel data 2026. {dem}
+Database License. OSM-derived here: `osm/`; the `roads_osm` layer of the GeoPackage; the roads
+drawn on the sheet maps; `road_dist_m` and `road_highway` in the targets (design/, QField, sheet);
+`design/component_distances.csv`; `access_x_m` and the forest-share figures in `design.json` and
+`run_summary.json`. In git, only those `design.json` figures are OSM-derived (the choice of units
+also depends on them). Contains modified Copernicus Sentinel data 2026. {dem}
+`meta/*.json` record run times and memory, so they differ between reruns.
 Environment: {env}.
 """
 
@@ -523,7 +587,9 @@ def readme_stage(out: Path) -> dict[str, Any]:
         encoding="utf-8",
     )
     osm = {k: meta[k] for k in ("endpoint", "timestamp_osm_base", "sha256", "n_ways", "bytes")}
-    summary = {"schema": SCHEMA, "design": design, "osm": osm, **results}
+    osm |= {k: meta.get(k) for k in ("retrieved_utc", "http_status")}
+    public = {k: v for k, v in design.items() if k != "units"}
+    summary = {"schema": SCHEMA, "design": public, "osm": osm, **results}
     _write_json(out / "run_summary.json", summary)
     return summary
 
@@ -541,14 +607,15 @@ def run(
     res: dict[str, Any] = {}
     query = F.overpass_query(query_bbox(load_aoi()))
     if "osm" in stages:
-        res["osm"] = stage(
-            out,
-            "osm",
-            {"schema": SCHEMA, "query": query},
-            lambda: osm_stage(out, query),
-            ("osm/overpass.json", "osm/roads.geojson", "osm/meta.json"),
-            refresh_osm,
-        )
+        if refresh_osm or not osm_cached(out, query):
+            res["osm"] = stage(
+                out, "osm", {"query": query}, lambda: osm_stage(out, query), OSM_FILES, True
+            )
+        else:
+            log.info("stage osm: cached snapshot kept (--refresh-osm downloads a new one)")
+            res["osm"] = json.loads((out / "osm" / "meta.json").read_text())
+    if (out / "osm" / "meta.json").exists():
+        backfill_meta(out)
     if "design" in stages:
         params = {
             "schema": SCHEMA,

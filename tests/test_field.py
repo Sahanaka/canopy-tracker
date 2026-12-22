@@ -1,6 +1,9 @@
 """Unit tests for highland.field on synthetic grids, lines and points (no network)."""
 
 import json
+import re
+import sqlite3
+import time
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -227,22 +230,98 @@ def test_basemap_rgb_marks_no_data() -> None:
     assert img[0, 0, 1] == 128 and img[0, 1, 0] == 76 and img[0, 1, 1] == 128
 
 
-def test_sheet_lists_every_target_and_credits_osm(tmp_path: Path) -> None:
+def _blinded():
     units, detected, mask, transform, aoi, road = _design_inputs()
     pops, _ = F.populations(units, detected, mask, transform, aoi, road)
-    sample = F.draw_all(pops, {"S1": None, "S2": 1, "S3a": 2, "S3b": 2}, seed=1)
+    sample = F.draw_all(pops, {"S1": None, "S2": 1, "S3a": 4, "S3b": 6}, seed=1)
     targets = F.target_points(sample)
     targets["elev_diff_m"], targets["max_slope_deg"] = 3.0, 10.0
-    patches = pd.DataFrame({"patch_id": units.unit_id, "sh_grass_wc": [0.9, 0.0, 0.0]})
+    blind = F.assign_blind_ids(targets, seed=1)
+    neutral = dict(zip(blind.real_id, blind.target_id, strict=True))
+    polys = sample[["unit_id", "geometry"]].copy()
+    polys["unit_id"] = polys.unit_id.map(neutral)
+    return targets, blind, polys, road
+
+
+def test_blind_ids_are_neutral_and_schedule_interleaves() -> None:
+    plain, blind, _, _ = _blinded()
+    n = len(plain)
+    assert sorted(blind.target_id) == [f"U{k:02d}" for k in range(1, n + 1)]
+    assert set(blind.real_id) == set(plain.target_id)
+    assert sorted(blind.visit_order) == list(range(1, n + 1))
+    again = F.assign_blind_ids(plain.sample(frac=1, random_state=2), seed=1)
+    assert list(again.target_id) == list(blind.target_id)
+    assert list(again.real_id) == list(blind.real_id)
+    assert list(again.visit_order) == list(blind.visit_order)
+    sizes = blind.stratum.value_counts()
+    ordered = blind.sort_values("visit_order")
+    # every prefix keeps each stratum's own order and is close to proportional
+    for stop in range(1, n + 1):
+        head = ordered.head(stop)
+        for name, size in sizes.items():
+            got = head[head.stratum == name].stratum_order
+            assert sorted(got) == list(range(1, len(got) + 1))
+            assert abs(len(got) - stop * size / n) <= 2
+
+
+def test_sheet_and_layers_do_not_reveal_the_stratum(tmp_path: Path) -> None:
+    _, blind, polys, road = _blinded()
     base = (np.full((3, 60, 180), 100, np.uint8), Affine(10, 0, X0, 0, -10, Y0))
-    page = F.render_sheet(
-        targets, sample, road, patches, base, (X0, Y0 - 600, X0 + 1800, Y0), tmp_path
-    ).read_text()
-    for r in targets.itertuples():
-        assert r.target_id in page and f"{r.lat:.6f}, {r.lon:.6f}" in page
+    bounds = (X0, Y0 - 600, X0 + 1800, Y0)
+    page = F.render_sheet(blind, polys, road, base, bounds, tmp_path).read_text()
+    text = re.sub(r"data:image/png;base64,[^\"]+", "", page)
+    for r in blind.itertuples():
+        assert r.target_id in text and f"{r.lat:.6f}, {r.lon:.6f}" in text
         assert (tmp_path / "maps" / f"{r.target_id}.png").exists()
-    assert F.OSM_CREDIT in page
-    assert "WorldCover maps it as grass" in page
+        assert r.real_id not in text
+    for word in ("S1", "S2", "S3a", "S3b", "control", "kept patch", "below-floor", "Map says",
+                 "no detection", "event in", "weak", "tea", "ctl-", " ha<"):  # fmt: skip
+        assert not re.search(rf"(?<![A-Za-z]){re.escape(word)}(?![A-Za-z])", text), word
+    assert F.OSM_CREDIT in page and "incur any liability" in page
+    assert "inside the outline in QField: yes / no" in page
+
+
+def test_caveats_for_the_report_only() -> None:
+    patches = pd.DataFrame(
+        {"patch_id": ["2024-r243c313", "b", "c"], "sh_grass_wc": [0.0, 0.9, 0.4]}
+    )
+    notes = F.unit_caveats(patches, ["2024-r243c313", "b", "c", "ctl-r001c001"])
+    assert "tea" in notes[0] and "grass" in notes[1] and notes[2:] == ["", ""]
+
+
+def test_gps_rejection_table() -> None:
+    t = F.gps_rejection_table([1.5096 * 5, 20.0], [15.0]).set_index("r68_m")
+    row = t.iloc[0]
+    assert row.sigma_m == pytest.approx(5.0)
+    assert row.target_rule_margin_15m == pytest.approx(np.exp(-4.5))
+    assert t.loc[20.0, "accuracy_rule_cell"] == 1.0
+
+
+def test_forms_constrain_and_label(tmp_path: Path) -> None:
+    path = F.write_qfield_bundle(tmp_path, {"targets": _targets_layer()})
+    styles = pyogrio.read_dataframe(path, layer="layer_styles").set_index("f_table_name")
+    root = ET.fromstring(styles.loc["observations", "styleQML"])
+    required = {c.get("field") for c in root.find("constraintExpressions")}
+    assert required == {"removal_type", "inside_outline"}
+    assert not any(d.get("field") == "observer" for d in root.find("defaults"))
+    labels = {a.get("field"): a.get("name") for a in root.find("aliases")}
+    assert "not your name" in labels["observer"]
+
+
+def test_bundle_is_byte_identical_and_credits_osm(tmp_path: Path) -> None:
+    roads = _roads([[(X0, Y0), (X0 + 100, Y0)]], ["track"])
+    layers = {"targets": _targets_layer(), "roads_osm": roads}
+    a = F.write_qfield_bundle(tmp_path / "a", layers, "2026-01-01T00:00:00Z")
+    time.sleep(1.1)
+    b = F.write_qfield_bundle(tmp_path / "b", layers, "2026-01-01T00:00:00Z")
+    assert a.read_bytes() == b.read_bytes()
+    assert "Open Database License" in _description(a, "roads_osm")
+
+
+def _description(path: Path, layer: str) -> str:
+    with sqlite3.connect(path) as db:
+        query = "SELECT description FROM gpkg_contents WHERE table_name = ?"
+        return db.execute(query, (layer,)).fetchone()[0]
 
 
 def test_area_labels() -> None:
@@ -251,10 +330,3 @@ def test_area_labels() -> None:
         "C",
         "SE",
     ]
-
-
-def test_notes_flag_every_patch_without_a_core_cell() -> None:
-    patches = pd.DataFrame({"patch_id": ["a", "b", "c"], "sh_grass_wc": [0.0, 0.0, 0.0]})
-    notes = F.unit_notes(patches, ["a", "b", "c", "ctl-r001c001"], [15.0, 21.2, 45.0, 15.0])
-    assert "15 m from the edge" in notes[0] and "21 m from the edge" in notes[1]
-    assert notes[2] == "" and notes[3] == ""

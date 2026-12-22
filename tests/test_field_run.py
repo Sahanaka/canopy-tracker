@@ -36,8 +36,9 @@ def _design() -> tuple[pd.DataFrame, gpd.GeoDataFrame]:
     for i, (uid, stratum, weak, year) in enumerate(UNITS):
         x = X0 + 200 * i
         geoms.append(shapely.box(x, Y0 - 90, x + 90, Y0))
-        rows.append((uid, stratum, weak, year, x + 45, Y0 - 45))
-    targets = pd.DataFrame(rows, columns=["target_id", "stratum", "weak", "year", "x", "y"])
+        rows.append((uid, stratum, weak, year, x + 45, Y0 - 45, 45.0, i + 1))
+    names = ["target_id", "stratum", "weak", "year", "x", "y", "edge_margin_m", "visit_order"]
+    targets = pd.DataFrame(rows, columns=names)
     targets["year"] = targets.year.astype("Int16")
     units = gpd.GeoDataFrame({"unit_id": targets.target_id}, geometry=geoms, crs=32644)
     return targets, units
@@ -56,6 +57,7 @@ def _feature(pid: str, unit: int, dx: float = 0.0, **over: object) -> dict:
         "openness_method": "not_measured",
         "gps_accuracy_m": 5.0,
         "position_source": "internal",
+        "inside_outline": "yes",
     } | over
     return {
         "type": "Feature",
@@ -94,7 +96,7 @@ def test_known_confusion_counts_and_estimates(tmp_path: Path) -> None:
         ],
     )
     m = F.match_points(pts, targets, units)
-    v = F.unit_verdicts(m, pts, targets, 2005)
+    v = F.unit_verdicts(m, pts, targets, 2005, 2026)
     assert list(v.verdict) == [
         "confirmed",
         "unsure",
@@ -119,7 +121,7 @@ def test_known_confusion_counts_and_estimates(tmp_path: Path) -> None:
     assert est.loc["S2", "nonresponse"] == 1
 
 
-def test_wilson_and_zone_omission() -> None:
+def test_wilson_and_zone_share() -> None:
     lo, hi = F.wilson(0, 25)
     assert lo == 0 and hi == pytest.approx(0.1332, abs=1e-4)
     est = pd.DataFrame(
@@ -129,36 +131,135 @@ def test_wilson_and_zone_omission() -> None:
             "share": [0.5, 0.0],
             "ci_lo": [0.2, 0.0],
             "ci_hi": [0.8, 0.3],
+            "bound_none": [0.4, 0.0],
+            "bound_all": [0.6, 0.1],
+            "share_nearby": [0.7, np.nan],
+            "nearby_lo": [0.4, np.nan],
+            "nearby_hi": [0.9, np.nan],
         },
         index=["S3a", "S3b"],
     )
-    z = F.zone_omission(est)
+    z = F.zone_opened(est)
     assert z["share"] == pytest.approx(0.05)
     assert z["se"] == pytest.approx(0.1 * np.sqrt(0.25 / 9))
-    assert z["bound_hi"] == pytest.approx(0.35)
+    assert z["hi"] == pytest.approx(0.35) and z["bound_all"] == pytest.approx(0.15)
+    assert F.zone_opened(est, nearby=True)["share"] == pytest.approx(0.07)
 
 
-def test_gps_rule_at_its_boundaries(tmp_path: Path) -> None:
+def test_zone_precision_figure() -> None:
+    p = F.zone_precision({"S3a": 1909, "S3b": 74520}, {"S3a": 25, "S3b": 25}, 104.8)
+    assert p["upper_ha_if_none_opened"] == pytest.approx(916.1, abs=0.1)
+    assert p["ratio"] == pytest.approx(8.74, abs=0.01)
+
+
+def test_target_rule_at_its_boundaries(tmp_path: Path) -> None:
+    targets, units = _design()
+    targets["edge_margin_m"] = 15.0
+    pts = _load(
+        tmp_path,
+        [
+            _feature("at-margin", 0, dx=15.0),
+            _feature("too-far", 1, dx=16.0),
+            _feature("no-tick", 2, inside_outline="no"),
+            _feature("blank", 3, inside_outline=None),
+            _feature("hand", 4, gps_accuracy_m=None),
+            _feature("hand2", 5, position_source="manual"),
+            _feature("out", 6, dx=60.0),
+            _feature("coarse", 6, dx=1.0, gps_accuracy_m=60.0),
+        ],
+    )
+    m = F.match_points(pts, targets, units).set_index("point_id")
+    assert m.status.to_dict() == {
+        "at-margin": "usable",
+        "too-far": "far",
+        "no-tick": "not_ticked",
+        "blank": "not_ticked",
+        "hand": "manual",
+        "hand2": "manual",
+        "out": "outside",
+        "coarse": "usable",  # the accuracy margin is only a sensitivity rule
+    }
+    rej = F.rejections(m.reset_index(), pts, targets, 2005, 2026)
+    assert rej.points.sum() == 5 and set(rej.would_be) == {"not_opened"}
+    acc = F.match_points(pts, targets, units, rule="accuracy").set_index("point_id")
+    assert acc.loc["coarse", "status"] == "margin"
+    assert acc.loc["no-tick", "status"] == "usable"
+    edge = _load(tmp_path, [_feature("e1", 0, dx=40.0), _feature("e2", 1, dx=40.5)])
+    old = F.match_points(edge, targets, units, rule="accuracy")
+    assert list(old.status) == ["usable", "margin"]
+    floored = F.match_points(edge, targets, units, rule="accuracy", drms_m=6.99)
+    assert list(floored.status) == ["margin", "margin"]
+    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005, 2026)
+    assert v.verdict.eq("not_opened").sum() == 2
+    assert v.set_index("target_id").loc["2022-r002c002", "reason"] == "no_usable_point"
+    w = F.unit_verdicts(m.reset_index(), pts, targets, 2005, 2026, include_manual=True)
+    assert w.verdict.eq("not_opened").sum() == 4
+
+
+@pytest.mark.parametrize(
+    ("field_year", "slack", "verdict"),
+    [
+        (2003, 1, "outside_period"),
+        (2004, 1, "confirmed"),
+        (2003, 2, "confirmed"),
+        (2026, 1, "confirmed"),
+        (2027, 1, "after_period"),
+    ],
+)
+def test_period_bounds(tmp_path: Path, field_year: int, slack: int, verdict: str) -> None:
+    targets, units = _design()
+    pts = _load(
+        tmp_path, [_feature("a", 0, **_yes("clearfell", opened_years_ago=2027 - field_year))]
+    )
+    m = F.match_points(pts, targets, units)
+    v = F.unit_verdicts(m, pts, targets, 2005, 2026, slack=slack)
+    assert v.verdict.iloc[0] == verdict
+
+
+def test_units_after_the_last_attempt_are_not_in_the_sample(tmp_path: Path) -> None:
+    targets, units = _design()
+    # positions 1 and 3 attempted: position 2 is a gap, 4 to 7 were never reached
+    pts = _load(tmp_path, [_feature("a", 0), _feature("c", 2)])
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
+    assert list(v.verdict) == ["not_opened", "not_visited", "not_opened"] + ["not_reached"] * 4
+    est = F.stratum_estimates(v, FRAME)
+    assert est.loc["S1", ["n_sampled", "nonresponse"]].tolist() == [3, 1]
+    assert est.loc["S2", ["n_sampled", "nonresponse"]].tolist() == [0, 0]
+    assert est.loc["S2", "pi"] == 0
+    assert F.confusion_table(v).not_reached.sum() == 4
+    visits = pd.DataFrame({"target_id": ["ctl-r004c004"], "visit_status": ["no_access"]})
+    w = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026, visits)
+    assert list(w.verdict)[3:] == ["not_visited", "not_visited", "not_reached", "not_reached"]
+    est = F.stratum_estimates(w, FRAME)
+    assert est.loc["S3a", ["n_sampled", "nonresponse"]].tolist() == [1, 1]
+    assert est.loc["S3a", "pi"] == pytest.approx(0.01)
+
+
+def test_bounds_and_nearby_footprint(tmp_path: Path) -> None:
     targets, units = _design()
     pts = _load(
         tmp_path,
         [
-            _feature("edge-ok", 0, dx=40.0),  # 5 m from the edge, accuracy 5 m
-            _feature("edge-bad", 1, dx=40.5),
-            _feature("hand", 2, gps_accuracy_m=None),
-            _feature("hand2", 3, position_source="manual"),
-            _feature("out", 4, dx=60.0),
+            _feature("a", 0, **_yes("clearfell")),
+            _feature("b", 1, **_yes("unknown")),
+            _feature("d", 3, opening_nearby="yes"),
+            _feature("e", 4, opening_nearby="no"),
         ],
     )
-    m = F.match_points(pts, targets, units).set_index("point_id")
-    assert list(m.status) == ["usable", "margin", "manual", "manual", "outside"]
-    floored = F.match_points(pts, targets, units, drms_m=6.99).set_index("point_id")
-    assert floored.loc["edge-ok", "status"] == "margin"
-    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005)
-    assert v.verdict.eq("not_opened").sum() == 1
-    assert v.set_index("target_id").loc["2022-r002c002", "reason"] == "no_usable_point"
-    w = F.unit_verdicts(m.reset_index(), pts, targets, 2005, include_manual=True)
-    assert w.verdict.eq("not_opened").sum() == 3
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
+    est = F.stratum_estimates(v, FRAME)
+    s1 = est.loc["S1"]
+    assert (s1.n_eval, s1.opened_other, s1.nonresponse) == (1, 1, 1)
+    assert (s1.bound_none, s1.bound_all) == (pytest.approx(1 / 3), 1.0)
+    assert est.loc["S2", ["share", "share_nearby"]].tolist() == [0.0, 1.0]
+    assert est.loc["S3a", ["share", "share_nearby"]].tolist() == [0.0, 0.0]
+
+
+def test_infrastructure_is_not_guessed_as_severe(tmp_path: Path) -> None:
+    targets, units = _design()
+    pts = _load(tmp_path, [_feature("a", 0, **_yes("infrastructure"))])
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
+    assert v.verdict.iloc[0] == "opened_other"
 
 
 def test_nearest_point_decides_and_ids_are_checked(tmp_path: Path) -> None:
@@ -173,14 +274,14 @@ def test_nearest_point_decides_and_ids_are_checked(tmp_path: Path) -> None:
     )
     m = F.match_points(pts, targets, units).set_index("point_id")
     assert bool(m.loc["near", "id_mismatch"]) and not bool(m.loc["odd", "declared_known"])
-    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005).set_index("target_id")
+    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005, 2026).set_index("target_id")
     assert v.loc["2020-r001c001", ["verdict", "point_id", "other_points"]].tolist() == [
         "not_opened",
         "near",
         "far",
     ]
     visits = pd.DataFrame({"target_id": ["2024-r003c003"], "visit_status": ["unsafe"]})
-    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005, visits).set_index("target_id")
+    v = F.unit_verdicts(m.reset_index(), pts, targets, 2005, 2026, visits).set_index("target_id")
     assert v.loc["2024-r003c003", "reason"] == "unsafe"
 
 
@@ -194,7 +295,7 @@ def test_year_agreement(tmp_path: Path) -> None:
             _feature("c", 2, **_yes("clearfell", opened_years_ago=1)),  # 2026, label 2022: neither
         ],
     )
-    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005)
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
     y = F.year_agreement(v)
     assert y["diff"].tolist() == [-1, 1, 4]
     assert y.strict.tolist() == [True, False, False]
@@ -220,14 +321,15 @@ def test_report_has_no_coordinates_of_private_points(tmp_path: Path) -> None:
         [_feature("pub", 0)],
         private=[_feature("secret", 1, **_yes("clearfell"), notes="house of X")],
     )
-    text, table = F.compare_report(pts, targets, units, [], FRAME, 2005)
+    text, table = F.compare_report(pts, targets, units, [], FRAME, 2005, 2026)
     assert "1 on private land" in text and "house of X" not in text
     for geom in pts[pts.private].geometry:
         for value in (geom.x, geom.y):
             assert f"{value:.4f}" not in text
     assert table.total.sum() == len(UNITS)
     assert "not estimable" in text and "nan" not in text
-    assert "| reported accuracy | 1/2 |" in text
+    assert "| primary | 1/2 |" in text
+    assert "do not compute accuracy" in text and "omission rate" not in text.lower()
 
 
 def test_query_bbox_contains_aoi() -> None:
@@ -239,3 +341,22 @@ def test_query_bbox_contains_aoi() -> None:
 def test_compare_without_field_files_is_polite(tmp_path: Path) -> None:
     (tmp_path / "data" / "field" / "design").mkdir(parents=True)
     assert R.compare_stage(tmp_path / "out", tmp_path) == {"status": "no_field_files"}
+
+
+def test_cached_osm_is_never_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    query = F.overpass_query(R.query_bbox(AOI))
+    (tmp_path / "outputs" / "M1.9" / "osm").mkdir(parents=True)
+    for name in R.OSM_FILES:
+        (tmp_path / "outputs" / "M1.9" / name).write_text(
+            json.dumps({"query": query, "retrieved_utc": "x"})
+        )
+    monkeypatch.setattr(R, "load_aoi", lambda: AOI)
+
+    def no_network(*a: object, **k: object) -> None:
+        raise AssertionError("tried to fetch")
+
+    monkeypatch.setattr(R, "fetch_overpass", no_network)
+    monkeypatch.setattr(R, "SCHEMA", R.SCHEMA + 1)
+    res = R.run(tmp_path, ["osm"], force=True)
+    assert res["osm"]["query"] == query
+    assert not R.osm_cached(tmp_path / "outputs" / "M1.9", query + " ")
