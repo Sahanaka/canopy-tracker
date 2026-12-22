@@ -32,16 +32,16 @@ What that support is:
 
 ### What the two rise components behind the floor are
 
-Median annual NBR over the component's cells, from the M1.5 stack:
+Median annual NBR over the component's cells, from the M1.5 stack; extents, overlaps with kept patches and every year are in `outputs/M1.7/null_components_trajectories.csv`:
 
 | rise pair | cells | rows, cols | NBR before, low, after | reading |
 |---|---|---|---|---|
 | 2005 | 20 | 36-40, 50-58 | 0.72 (2003), -0.01 (2004), 0.54 (2005), 0.72 (2006) | recovery from a 2004 collapse (not searchable: drop years start in 2005) |
 | 2006 | 14 | 330-333, 125-132 | 0.67 (2004), 0.10 (2005), 0.61 (2006), 0.65 (2007) | rebound of the kept patch `2005-r327c126` (all 14 cells), itself weakly supported (ADR 0029) |
 
-The next-largest, 12 cells in 2023 (rows 111-115, cols 86-92; 0.76 in 2021, 0.10 in 2022, 0.46 in 2023, 0.60 in 2024), is the recovery of the 2022 patch `2022-r108c091`. So at s >= 13 the "null" is **recovery from NBR collapses seen in the annual series, not independent noise**.
+The next-largest, 12 cells in 2023 (rows 111-115, cols 86-92; 0.76 in 2021, 0.10 in 2022, 0.46 in 2023, 0.60 in 2024), is the recovery of the 2022 patch `2022-r108c091`. So at s >= 13 the null holds one recovery from a real-looking 2004 collapse and the reverse half of a one-year dip (`2005-r327c126`) that is either a short real event or a 2005 composite artefact; neither is independent pixel noise.
 
-The simpler reading of the number: if noise were symmetric, FDR 0.10 would imply about 2 false components among the 22 kept patches. Because the two rises are recovery, that is not an estimate of noise-driven false patches.
+The simpler reading of the number: if noise were symmetric, FDR 0.10 would imply about 2 false components among the 22 kept patches. Because at least one of the two rises is recovery, that figure is unreliable as an estimate of false patches in either direction.
 
 13 cells is therefore a conservative display cut, not a measured mapping unit. It does not show that smaller openings are false.
 
