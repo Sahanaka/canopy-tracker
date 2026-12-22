@@ -406,6 +406,63 @@ def sheet_stage(out: Path, root: Path) -> dict[str, Any]:
     }
 
 
+def sample_polygons(root: Path, targets: pd.DataFrame) -> gpd.GeoDataFrame:
+    """Return the unit polygons (EPSG:32644) of the targets from M1.6/M1.7 alone (no OSM data)."""
+    units, grid = patch_units(root)
+    polys = dict(zip(units.unit_id, units.geometry, strict=True))
+    tr = grid["transform"]
+    geoms = []
+    for uid in targets.target_id:
+        if uid.startswith("ctl-"):
+            row, col = int(uid[5:8]), int(uid[9:12])
+            x0, y0 = tr.c + col * tr.a, tr.f + row * tr.e
+            geoms.append(shapely.box(x0, y0 + tr.e, x0 + tr.a, y0))
+        else:
+            geoms.append(polys[uid])
+    return gpd.GeoDataFrame({"unit_id": list(targets.target_id)}, geometry=geoms, crs=WORK_CRS)
+
+
+def compare_stage(out: Path, root: Path) -> dict[str, Any]:
+    """Write field_check_<date>.md and confusion.csv from data/field/ and the committed sample."""
+    from highland.io import load_field_points
+
+    try:
+        points = load_field_points(_field_files(root / "data" / "field"))
+    except FileNotFoundError:
+        log.warning("no field files in %s yet (see docs/field/form.md)", root / "data" / "field")
+        return {"status": "no_field_files"}
+    if points.empty:
+        return {"status": "no_field_files"}
+    design_dir = root / "data" / "field" / "design"
+    targets = gpd.read_file(design_dir / "targets_M1.9.geojson")
+    design = json.loads((design_dir / "design.json").read_text())
+    exports = sorted(design_dir.glob("visits_*.geojson"))
+    visits = gpd.read_file(exports[-1]) if exports else None
+    known = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv").patch_id
+    report, table = F.compare_report(
+        points,
+        targets,
+        sample_polygons(root, targets),
+        list(known),
+        {k: v["N"] for k, v in design["strata"].items()},
+        design["first_drop_year"],
+        visits,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    day = points.observed_at.max().tz_convert("Asia/Colombo").date()
+    path = out / f"field_check_{day}.md"
+    path.write_text(report, encoding="utf-8")
+    table.to_csv(out / "confusion.csv")
+    return {"status": "ok", "report": str(path), "n_points": len(points)}
+
+
+def _field_files(field_dir: Path) -> list[Path]:
+    files = sorted(field_dir.glob("*.geojson")) + sorted((field_dir / "private").glob("*.geojson"))
+    if not files:
+        raise FileNotFoundError(field_dir)
+    return files
+
+
 def run(
     root: Path,
     stages: Sequence[str] = STAGES,
@@ -467,6 +524,8 @@ def run(
         res["sheet"] = stage(
             out, "sheet", params, lambda: sheet_stage(out, root), ("sheet/index.html",), force
         )
+    if "compare" in stages:
+        res["compare"] = compare_stage(out, root)
     return res
 
 
@@ -484,8 +543,8 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         ap.error(f"unknown stage(s): {', '.join(sorted(unknown))}")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
-    run(Path(args.root), stages, args.force, args.refresh_osm, args.resample)
-    return 0
+    res = run(Path(args.root), stages, args.force, args.refresh_osm, args.resample)
+    return 1 if res.get("compare", {}).get("status") == "no_field_files" else 0
 
 
 if __name__ == "__main__":

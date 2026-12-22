@@ -721,3 +721,429 @@ Copernicus WorldDEM-30 &copy; DLR e.V. 2010-2014 and &copy; Airbus Defence and S
     out = dest / "index.html"
     out.write_text(page, encoding="utf-8")
     return out
+
+
+# ---- field against map ---------------------------------------------------------------------------
+
+# Decisions of ADR 0036 (GPS, clock) and ADR 0038 (verdicts).
+SEVERE_TYPES: tuple[str, ...] = ("clearfell", "burnt", "landslide")
+CANOPY_DRMS_M: tuple[float, float] = (6.99, 9.13)  # Purfürst 2022: multi-, single-frequency
+CLOCK_TOL_MIN = 30.0
+GEOM_TOL_M = 1e-3  # reprojection round-off
+VERDICTS: tuple[str, ...] = (
+    "confirmed",
+    "partial",
+    "opened_other",
+    "not_opened",
+    "unsure",
+    "outside_period",
+    "not_visited",
+)
+EVALUABLE: tuple[str, ...] = ("confirmed", "partial", "not_opened")
+NOT_VISITED_REASONS: tuple[str, ...] = (
+    "no_access",
+    "unsafe",
+    "not_attempted",
+    "no_usable_point",
+)
+ROWS: tuple[str, ...] = (
+    "kept_non_weak",
+    "kept_weak",
+    "below_floor",
+    "buffer_control",
+    "interior_control",
+)
+Z95 = 1.959964
+
+
+def _is_manual(points: pd.DataFrame) -> pd.Series:
+    source = points.position_source.fillna("").astype(str).str.strip().str.lower()
+    return points.gps_accuracy_m.isna() | (source == "manual")
+
+
+def match_points(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str] = (),
+    drms_m: float | None = None,
+) -> pd.DataFrame:
+    """Return one row per field point: the sample unit holding it and whether it counts (m).
+
+    `points` come from the field loader; `units` holds polygons with unit_id. status is "usable"
+    (inside, at least the accuracy from the edge), "margin" (inside, too close to the edge),
+    "manual" (inside, hand-placed or no accuracy) or "outside". `drms_m` raises smaller reported
+    accuracies to this value (sensitivity). The declared target_id/patch_id is only checked.
+    """
+    known = set(known_ids) | set(targets.target_id)
+    pts = points.to_crs(WORK_CRS)
+    polys = units.to_crs(WORK_CRS)
+    geoms = np.asarray(polys.geometry.values)
+    xy = {r.target_id: (r.x, r.y) for r in targets.itertuples()}
+    tree = shapely.STRtree(geoms)
+    manual = _is_manual(points).to_numpy()
+    rows = []
+    for i, r in enumerate(pts.itertuples()):
+        declared = next((v for v in (r.target_id, r.patch_id) if isinstance(v, str) and v), None)
+        hit = [int(k) for k in tree.query(r.geometry, predicate="intersects")]
+        unit, edge, dist = None, math.nan, math.nan
+        status = "outside"
+        acc = float(r.gps_accuracy_m) if pd.notna(r.gps_accuracy_m) else math.nan
+        if drms_m is not None and not manual[i]:
+            acc = max(acc, drms_m)
+        if hit:
+            k = max(hit, key=lambda k: geoms[k].boundary.distance(r.geometry))
+            unit = str(polys.unit_id.iloc[k])
+            edge = float(geoms[k].boundary.distance(r.geometry))
+            tx, ty = xy[unit]
+            dist = math.hypot(r.geometry.x - tx, r.geometry.y - ty)
+            if manual[i]:
+                status = "manual"
+            else:
+                status = "usable" if edge >= acc - GEOM_TOL_M else "margin"
+        rows.append(
+            {
+                "point_id": r.point_id,
+                "private": bool(r.private),
+                "declared_id": declared,
+                "declared_known": declared is None or declared in known,
+                "unit_id": unit,
+                "edge_dist_m": edge,
+                "target_dist_m": dist,
+                "accuracy_m": acc,
+                "status": status,
+                "id_mismatch": declared is not None and declared in known and declared != unit,
+            }
+        )
+    cols = [
+        "point_id",
+        "private",
+        "declared_id",
+        "declared_known",
+        "unit_id",
+        "edge_dist_m",
+        "target_dist_m",
+        "accuracy_m",
+        "status",
+        "id_mismatch",
+    ]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def _verdict(p: Any, first_drop_year: int) -> tuple[str, float]:
+    """Return (verdict, field opening year or NaN) of one field point row."""
+    if p.opened == "unsure":
+        return "unsure", math.nan
+    if p.opened == "no":
+        return "not_opened", math.nan
+    year = math.nan
+    if pd.notna(p.opened_years_ago):
+        year = float(p.observed_at.tz_convert("Asia/Colombo").year - int(p.opened_years_ago))
+        if year < first_drop_year:
+            return "outside_period", year
+    if p.removal_type in SEVERE_TYPES:
+        return "confirmed", year
+    return ("partial" if p.removal_type == "partial" else "opened_other"), year
+
+
+def unit_verdicts(
+    matches: pd.DataFrame,
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    first_drop_year: int,
+    visits: pd.DataFrame | None = None,
+    include_manual: bool = False,
+) -> pd.DataFrame:
+    """Return one row per sampled unit with its field verdict (the point nearest the target wins).
+
+    `visits` holds target_id and visit_status from the QField targets layer. Units without a
+    counting point are "not_visited" with the reason.
+    """
+    status = (
+        dict(zip(visits.target_id, visits.visit_status, strict=True)) if visits is not None else {}
+    )
+    counting = {"usable", "manual"} if include_manual else {"usable"}
+    by_id = points.set_index("point_id", drop=False)
+    rows = []
+    for t in targets.itertuples():
+        here = matches[matches.unit_id == t.target_id]
+        use = here[here.status.isin(counting)].sort_values(["target_dist_m", "point_id"])
+        row = {
+            "target_id": t.target_id,
+            "stratum": t.stratum,
+            "weak": bool(t.weak),
+            "year": None if pd.isna(t.year) else int(t.year),
+            "verdict": "not_visited",
+            "reason": "",
+            "point_id": None,
+            "other_points": "",
+            "field_year": math.nan,
+            "class": None,
+        }
+        if use.empty:
+            said = status.get(t.target_id)
+            tried = not here.empty or (matches.declared_id == t.target_id).any()
+            if said in ("no_access", "unsafe"):
+                row["reason"] = said
+            elif tried or said == "visited":
+                row["reason"] = "no_usable_point"
+            else:
+                row["reason"] = "not_attempted"
+        else:
+            first = by_id.loc[use.point_id.iloc[0]]
+            row["verdict"], row["field_year"] = _verdict(first, first_drop_year)
+            row["point_id"] = use.point_id.iloc[0]
+            row["other_points"] = ";".join(use.point_id.iloc[1:])
+            row["class"] = str(first["class"])
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _row_name(stratum: str, weak: bool) -> str:
+    if stratum == "S1":
+        return "kept_weak" if weak else "kept_non_weak"
+    return {"S2": "below_floor", "S3a": "buffer_control", "S3b": "interior_control"}[stratum]
+
+
+def confusion_table(verdicts: pd.DataFrame) -> pd.DataFrame:
+    """Return counts of units (map group by field verdict); not-visited split by reason."""
+    cols = [v for v in VERDICTS if v != "not_visited"] + [
+        f"not_visited_{r}" for r in NOT_VISITED_REASONS
+    ]
+    out = pd.DataFrame(0, index=pd.Index(ROWS, name="map"), columns=cols)
+    for r in verdicts.itertuples():
+        col = f"not_visited_{r.reason}" if r.verdict == "not_visited" else r.verdict
+        out.loc[_row_name(r.stratum, r.weak), col] += 1
+    out["total"] = out.sum(axis=1)
+    return out
+
+
+def two_by_two(verdicts: pd.DataFrame, detections: Sequence[str]) -> pd.DataFrame:
+    """Return the 2 x 2 counts of the detection strata in `detections` against the controls.
+
+    Field side: confirmed severe opening or not (partial and not opened). Other verdicts are left
+    out; the confusion table counts them.
+    """
+    v = verdicts[verdicts.verdict.isin(EVALUABLE)]
+    groups = (
+        (f"mapped ({'+'.join(detections)})", v[v.stratum.isin(list(detections))]),
+        ("no detection (S3a+S3b)", v[v.stratum.isin(["S3a", "S3b"])]),
+    )
+    return pd.DataFrame(
+        [
+            {
+                "map": name,
+                "field_confirmed": int((g.verdict == "confirmed").sum()),
+                "field_not_confirmed": int((g.verdict != "confirmed").sum()),
+                "of_which_partial": int((g.verdict == "partial").sum()),
+            }
+            for name, g in groups
+        ]
+    ).set_index("map")
+
+
+def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
+    """Return the Wilson score interval (0-1) for k successes in n trials; NaN if n = 0."""
+    if n == 0:
+        return math.nan, math.nan
+    p = k / n
+    den = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
+def stratum_estimates(verdicts: pd.DataFrame, frame_n: Mapping[str, int]) -> pd.DataFrame:
+    """Return the share of confirmed severe openings (0-1, Wilson 95 % CI) per stratum.
+
+    For S1, S2 this is the user's accuracy of the stratum; for S3a, S3b the omission rate. n_eval
+    counts confirmed, partial and not opened; `nonresponse` counts not visited units.
+    """
+    groups = [(k, verdicts.stratum == k, frame_n[k]) for k in STRATA]
+    s1 = verdicts.stratum == "S1"
+    groups[1:1] = [
+        ("S1 non-weak", s1 & ~verdicts.weak, int((s1 & ~verdicts.weak).sum())),
+        ("S1 weak", s1 & verdicts.weak, int((s1 & verdicts.weak).sum())),
+    ]
+    rows = []
+    for name, sel, big_n in groups:
+        g = verdicts[sel]
+        n_eval = int(g.verdict.isin(EVALUABLE).sum())
+        k = int((g.verdict == "confirmed").sum())
+        lo, hi = wilson(k, n_eval)
+        rows.append(
+            {
+                "group": name,
+                "N": big_n,
+                "n_sampled": len(g),
+                "n_eval": n_eval,
+                "confirmed": k,
+                "share": k / n_eval if n_eval else math.nan,
+                "ci_lo": lo,
+                "ci_hi": hi,
+                "nonresponse": int((g.verdict == "not_visited").sum()),
+            }
+        )
+    return pd.DataFrame(rows).set_index("group")
+
+
+def zone_omission(estimates: pd.DataFrame) -> dict[str, float]:
+    """Return the omission rate (0-1) of non-detected forest inside the access zone.
+
+    S3a and S3b are weighted by their frame sizes. `se` is the stratified standard error (NaN if a
+    stratum has fewer than 2 evaluable units; 0 when every unit agrees). bound_lo and bound_hi
+    are the same weighting of the per-stratum Wilson limits: conservative, not an exact 95 % CI.
+    """
+    e = estimates.loc[["S3a", "S3b"]]
+    w = e.N / e.N.sum()
+    if (e.n_eval == 0).any():
+        return {k: math.nan for k in ("share", "se", "bound_lo", "bound_hi")}
+    se = math.nan
+    if (e.n_eval >= 2).all():
+        se = math.sqrt(float((w**2 * e.share * (1 - e.share) / (e.n_eval - 1)).sum()))
+    return {
+        "share": float((w * e.share).sum()),
+        "se": se,
+        "bound_lo": float((w * e.ci_lo).sum()),
+        "bound_hi": float((w * e.ci_hi).sum()),
+    }
+
+
+def year_agreement(verdicts: pd.DataFrame) -> pd.DataFrame:
+    """Return detection units with a field opening year: diff (field - label, years) and matches.
+
+    strict: field year in [label - 1, label]; lenient: one more year either side (ADR 0038).
+    """
+    v = verdicts[
+        verdicts.stratum.isin(["S1", "S2"])
+        & verdicts.verdict.isin(["confirmed", "partial", "opened_other"])
+        & verdicts.field_year.notna()
+    ]
+    diff = (v.field_year - v.year.astype(float)).astype(int)
+    return pd.DataFrame(
+        {
+            "target_id": v.target_id,
+            "label_year": v.year.astype(int),
+            "field_year": v.field_year.astype(int),
+            "diff": diff,
+            "strict": diff.between(-1, 0),
+            "lenient": diff.between(-2, 1),
+        }
+    )
+
+
+def clock_check(points: pd.DataFrame, tol_min: float = CLOCK_TOL_MIN) -> pd.DataFrame:
+    """Return the points whose GPS time and observed_at differ by `tol_min` minutes or more."""
+    diff = (points.gps_time_utc - points.observed_at).dt.total_seconds() / 60
+    bad = diff.abs() >= tol_min
+    return pd.DataFrame({"point_id": points.point_id[bad], "diff_min": diff[bad].round(1)})
+
+
+def _md(table: pd.DataFrame, index: bool = True) -> str:
+    t = table.reset_index() if index else table
+    fmt = [
+        ["" if pd.isna(v) else f"{v:.2f}" if isinstance(v, float) else str(v) for v in row]
+        for row in t.itertuples(index=False)
+    ]
+    head = "| " + " | ".join(map(str, t.columns)) + " |"
+    rule = "|" + "---|" * len(t.columns)
+    return "\n".join([head, rule, *("| " + " | ".join(r) + " |" for r in fmt)])
+
+
+def compare_report(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str],
+    frame_n: Mapping[str, int],
+    first_drop_year: int,
+    visits: pd.DataFrame | None = None,
+) -> tuple[str, pd.DataFrame]:
+    """Return (markdown report without any coordinates, confusion table) for the field points."""
+    matches = match_points(points, targets, units, known_ids)
+    verdicts = unit_verdicts(matches, points, targets, first_drop_year, visits)
+    table = confusion_table(verdicts)
+    est = stratum_estimates(verdicts, frame_n)
+    zone = zone_omission(est)
+    years = year_agreement(verdicts)
+    clock = clock_check(points)
+    out = [
+        "# M1.9 field check: field against map",
+        "",
+        f"{len(points)} field points ({int(points.private.sum())} on private land), "
+        f"{len(targets)} sampled units. Rules: ADR 0036 (GPS) and ADR 0038 (verdicts).",
+        "Confirmed = severe opening (clearfell, burnt, landslide). Partial openings are not "
+        "omissions: severity below a clear drop is not mapped (ADR 0025).",
+        "",
+        "## Units by map group and field verdict",
+        "",
+        _md(table),
+        "",
+        "## 2 x 2: kept patches against controls",
+        "",
+        _md(two_by_two(verdicts, ["S1"])),
+        "",
+        "## 2 x 2: any detection against controls",
+        "",
+        _md(two_by_two(verdicts, ["S1", "S2"])),
+        "",
+        "## Share confirmed per stratum (Wilson 95 % CI)",
+        "",
+        _md(est),
+        "",
+        "S1 is a census of the kept patches; its interval is for reference only. "
+        "S1 and S2 targets are chosen spots inside patches.",
+        "",
+        f"Omission rate in non-detected forest inside the access zone: {zone['share']:.3f} "
+        f"(stratified SE {zone['se']:.3f}; weighted Wilson limits {zone['bound_lo']:.3f} to "
+        f"{zone['bound_hi']:.3f}). This is not an area-weighted accuracy of the whole AOI.",
+    ]
+    if (est.loc[list(STRATA), "nonresponse"] > 0).any():
+        out += ["", "**Non-response is above zero:** the visited units are no longer a random "
+                "sample; read the intervals with care."]  # fmt: skip
+    out += ["", "## Opening year", ""]
+    if years.empty:
+        out.append("No detection unit has a field estimate of the opening year.")
+    else:
+        dist = years["diff"].value_counts().sort_index()
+        out += [
+            f"{len(years)} units: strict agreement {int(years.strict.sum())}, lenient "
+            f"{int(years.lenient.sum())}. Field year minus label year: "
+            + ", ".join(f"{k:+d}: {v}" for k, v in dist.items()),
+        ]
+    classed = verdicts[verdicts["class"].notna()]
+    if len(classed):
+        out += [
+            "",
+            "## Verdict by field class",
+            "",
+            _md(pd.crosstab(classed["class"], classed.verdict)),
+        ]
+    out += ["", "## GPS rule sensitivity (confirmed / evaluable units)", ""]
+    variants = [("reported accuracy", None, False)]
+    variants += [(f"at least {d} m", d, False) for d in CANOPY_DRMS_M]
+    variants.append(("reported, hand-placed included", None, True))
+    rows = []
+    for name, drms, manual in variants:
+        m = match_points(points, targets, units, known_ids, drms)
+        v = unit_verdicts(m, points, targets, first_drop_year, visits, manual)
+        e = stratum_estimates(v, frame_n).loc[list(STRATA)]
+        rows.append({"rule": name} | {k: f"{r.confirmed}/{r.n_eval}" for k, r in e.iterrows()})
+    out += [_md(pd.DataFrame(rows), index=False), "", "## Points to check", ""]
+    listed = {
+        "hand-placed or without accuracy (not counted)": matches.point_id[
+            matches.status == "manual"
+        ],
+        "inside a unit but too close to its edge": matches.point_id[matches.status == "margin"],
+        "unknown target_id or patch_id": matches.point_id[~matches.declared_known],
+        "declared id differs from the unit the point is in": matches.point_id[matches.id_mismatch],
+        "outside every sampled unit (reference points only)": matches.point_id[
+            matches.status == "outside"
+        ],
+        f"clock differs from GPS time by {CLOCK_TOL_MIN:.0f} min or more": clock.point_id,
+        "other points in a unit already decided": pd.Series(
+            [p for v in verdicts.other_points if v for p in v.split(";")], dtype=object
+        ),
+    }
+    out += [f"- {k}: {', '.join(map(str, v)) if len(v) else 'none'}" for k, v in listed.items()]
+    return "\n".join(out) + "\n", table
