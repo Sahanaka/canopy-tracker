@@ -1,4 +1,4 @@
-"""Vector patches from per-cell detections (M1.7): labelling, size null, ids.
+"""Vector patches from per-cell detections (M1.7): labelling, size null, ids, attributes, polygons.
 
 All grids are (y, x) on the 30 m Landsat grid of ADR 0017; stacks are (t, y, x) or (t-1, y, x) for
 year pairs. NBR is unitless; year 0 means "no detection". Nothing here reads or writes files.
@@ -6,10 +6,14 @@ year pairs. NBR is unitless; year 0 means "no detection". Nothing here reads or 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
+import shapely
+from affine import Affine
 from numpy.typing import NDArray
 from scipy import ndimage
 
@@ -20,7 +24,19 @@ I32 = NDArray[np.int32]
 
 CELL_M = 30.0  # cell edge in metres (ADR 0017)
 CELL_HA = 0.09  # cell area in hectares
+EPOCH = np.datetime64("2000-01-01")
 GROUPINGS = ("year", "any", "pm1")
+# flag name in change.FLAG_BITS -> patch share column (0-1)
+FLAG_SHARES = {
+    "era_boundary": "sh_era",
+    "slc_off_only_year": "sh_slcoff",
+    "thin_neighbour": "sh_thin_nb",
+    "one_year_dip": "sh_dip",
+    "season_unconfirmed": "sh_season_unc",
+    "rec_truncated": "sh_rec_trunc",
+    "grass_both_wc": "sh_grass_wc",
+    "shadow_flag_either_year": "sh_shadow",
+}
 
 
 def _structure(connectivity: int) -> Bool:
@@ -251,3 +267,147 @@ def deepest_cell(labels: NDArray[np.integer]) -> dict[int, tuple[int, int]]:
         j = int(np.argmax(dist))  # nonzero() is row-major, argmax takes the first
         out[i] = (int(rows[j]), int(cols[j]))
     return out
+
+
+# ---- attributes ----------------------------------------------------------------------------------
+
+
+def _finite(a: NDArray) -> NDArray:
+    return a[np.isfinite(a)]
+
+
+def _stat(a: NDArray, fn: Any) -> float:
+    v = _finite(a)
+    return float(fn(v)) if v.size else float("nan")
+
+
+def _date(days: float) -> str | None:
+    return str(EPOCH + np.timedelta64(int(np.floor(days)), "D")) if np.isfinite(days) else None
+
+
+def patch_attributes(
+    pid: NDArray[np.uint32],
+    layers: Mapping[str, NDArray],
+    flags: Mapping[str, Bool],
+    inside: Bool,
+    nbr: NDArray,
+    n_obs: NDArray,
+    years: Sequence[int],
+    sigma: NDArray,
+    k: float,
+) -> pd.DataFrame:
+    """Return one row per patch (sorted by pid); columns are listed in outputs/M1.7/README.md.
+
+    `layers` (y, x): drop_year, drop_corr (NBR), z, pre_nbr, post_nbr, slope_ts (NBR/yr), yryr,
+    d_cos_i, shadow_share_pre/post (0-1), first_low_days_since_2000, slope_deg, elevation_m,
+    wc_tree (bool). `flags`: bool grids for FLAG_SHARES. `nbr`, `n_obs` (t, y, x); `sigma` (t-1,)
+    NBR per year pair; k unitless. Areas are n_cells x 0.09 ha. NaN values are skipped. Regreen
+    share: cells with NBR(y+h) >= pre_nbr - k x sigma_pair among those with n_obs >= 3 in y+h.
+    """
+    core = core_cells(pid)
+    deep = deepest_cell(pid)
+    near_outside = ndimage.binary_dilation(~inside, structure=_structure(8))
+    near_outside[[0, -1], :] = True
+    near_outside[:, [0, -1]] = True
+    touch = contacts(_dense(pid), 8)
+    ids = [int(i) for i in np.unique(pid) if i > 0]
+    year_of = {i: int(layers["drop_year"][pid == i][0]) for i in ids}
+    ncols = pid.shape[1]
+    sid = {i: patch_id_string(year_of[i], i, ncols) for i in ids}
+    index = {y: t for t, y in enumerate(years)}
+    rows = []
+    for n, i in enumerate(ids, start=1):
+        m = pid == i
+        y = year_of[i]
+        if np.any(layers["drop_year"][m] != y):
+            raise ValueError(f"patch {sid[i]} mixes drop years")
+        v = {key: np.asarray(a)[m] for key, a in layers.items()}
+        cells = int(m.sum())
+        days = _finite(v["first_low_days_since_2000"])
+        shadow = np.fmax(v["shadow_share_pre"], v["shadow_share_post"])
+        adj = sorted(sid[ids[j - 1]] for j in touch.get(n, set()) if _adjacent(year_of, ids, j, y))
+        row: dict[str, Any] = {
+            "patch_id": sid[i],
+            "pid": i,
+            "year": y,
+            "year_from": y - 1,
+            "year_to": y,
+            "low_by": _date(days.min()) if days.size else None,
+            "low_median": _date(float(np.median(days))) if days.size else None,
+            "n_cells": cells,
+            "area_ha": round(cells * CELL_HA, 2),
+            "n_core": int((core & m).sum()),
+            "drop_mean": _stat(v["drop_corr"], np.mean),
+            "drop_max": _stat(v["drop_corr"], np.max),
+            "z_median": _stat(v["z"], np.median),
+            "pre_nbr": _stat(v["pre_nbr"], np.median),
+            "post_nbr": _stat(v["post_nbr"], np.median),
+            "slope_mean": _stat(v["slope_deg"], np.mean),
+            "slope_core": _stat(np.asarray(layers["slope_deg"])[core & m], np.mean),
+            "elev_mean": _stat(v["elevation_m"], np.mean),
+            "shadow_share": _stat(shadow, np.mean),
+            "d_cos_i": _stat(v["d_cos_i"], np.mean),
+            "rec_slope": _stat(v["slope_ts"], np.median),
+            "n_rec_cells": int(np.isfinite(v["slope_ts"]).sum()),
+            "yryr": _stat(v["yryr"], np.median),
+        }
+        for name, col in FLAG_SHARES.items():
+            row[col] = float(np.asarray(flags[name])[m].mean())
+        row["sh_wc_tree"] = float(v["wc_tree"].astype(bool).mean())
+        t = index[y]
+        thr = v["pre_nbr"] - k * sigma[t - 1]
+        for h in (1, 2):
+            if t + h < len(years):
+                later = nbr[t + h][m]
+                ok = (n_obs[t + h][m] >= ch.MIN_OBS) & np.isfinite(later) & np.isfinite(thr)
+            else:
+                later, ok = np.full(cells, np.nan), np.zeros(cells, bool)
+            row[f"n_regreen_{h}y"] = int(ok.sum())
+            row[f"sh_regreen_{h}y"] = float((later[ok] >= thr[ok]).mean()) if ok.any() else np.nan
+        post = _finite(v["post_nbr"])
+        row["sh_post_neg"] = float((post < 0).mean()) if post.size else float("nan")
+        row["at_aoi_edge"] = bool((near_outside & m).any())
+        row["adj_year_ids"] = ";".join(adj)
+        row["row"], row["col"] = deep[i]
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _dense(pid: NDArray[np.uint32]) -> I32:
+    """Relabel pid to 1..n in ascending pid order (0 stays 0)."""
+    u, inv = np.unique(pid, return_inverse=True)
+    inv = inv.reshape(pid.shape)
+    return (inv if u.size and u[0] == 0 else inv + 1).astype(np.int32)
+
+
+def _adjacent(year_of: Mapping[int, int], ids: Sequence[int], j: int, y: int) -> bool:
+    return abs(year_of[ids[j - 1]] - y) == 1
+
+
+# ---- vectors -------------------------------------------------------------------------------------
+
+
+def vectorise(pid: NDArray[np.uint32], transform: Affine, crs: str) -> gpd.GeoDataFrame:
+    """Return one (Multi)Polygon per pid along pixel edges, in `crs` (metres), sorted by pid.
+
+    No smoothing; holes are interior rings; diagonal-only links give a MultiPolygon. Raises if an
+    area differs from n_cells x cell area.
+    """
+    from rasterio.features import shapes
+
+    a = pid.astype(np.int32)
+    parts: dict[int, list] = {}
+    for geom, value in shapes(a, mask=a > 0, connectivity=4, transform=transform):
+        parts.setdefault(int(value), []).append(shapely.geometry.shape(geom))
+    ids = sorted(parts)
+    gdf = gpd.GeoDataFrame(
+        {"pid": np.asarray(ids, np.int64)},
+        geometry=[shapely.union_all(parts[i]) for i in ids],
+        crs=crs,
+    )
+    if ids:
+        cells = np.bincount(a.ravel())[ids]
+        area = cells * abs(transform.a * transform.e)
+        if not (np.allclose(gdf.area.values, area, rtol=0, atol=1e-3) and gdf.is_valid.all()):
+            raise RuntimeError("patch polygons do not match the cell counts or are invalid")
+    return gdf
