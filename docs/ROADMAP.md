@@ -46,7 +46,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
   - Per pixel: largest year-on-year NBR drop, its year, and recovery slope over the following 5 years; masked with the start-of-period forest mask from the M1.4 ADR.
   - Threshold chosen from the data distribution and recorded in an ADR.
   - Outputs: `disturbance_year.tif`, `disturbance_magnitude.tif`.
-- [ ] **M1.7 Patches**
+- [ ] **M1.7 Patches** — `notebooks/07_patches.ipynb`
   - Vectorise disturbed pixels to patches; drop below a minimum area (ADR); attributes: year, magnitude, area, mean slope, terrain-shadow share.
   - `outputs/M1.7/patches.geojson` plus a map figure.
 - [ ] **M1.8 3D web viewer v1** — `viewer/`
