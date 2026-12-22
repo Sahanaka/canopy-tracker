@@ -1,0 +1,52 @@
+{
+ "access_x_m": 845.1,
+ "attribution": "Road distance and way type derived from map data from OpenStreetMap (https://www.openstreetmap.org/copyright), available under the Open Database License.",
+ "first_drop_year": 2005,
+ "inputs_sha256": {
+  "outputs/M1.6/disturbance_year.tif": "e727236a7ce77a482a5ae7866bce4ada457f88226a5502287e7f838c9f5e07f2",
+  "outputs/M1.6/forest_start.tif": "5ffaae3121cb026155fbc053392ad85c7f30d2374ba3d9ccbddfeefe2fe6ac39",
+  "outputs/M1.7/patches.csv": "4ea046c3175578de083561364b46edeb72e1b956543e3b860717caf56808788f",
+  "outputs/M1.8/dem_glo30_buffered.tif": "4f1ca0d335c71a086dd4c37e26c8acb86817faf90e41ed3a4737e971d09f6753"
+ },
+ "n_components": {
+  "below_floor": 136,
+  "kept": 22
+ },
+ "n_forest_start_cells": 78028,
+ "osm": {
+  "endpoint": "https://overpass.private.coffee/api/interpreter",
+  "query": "[out:json][timeout:180];way[\"highway\"](6.758599,80.893059,6.867164,81.001674);out geom;",
+  "sha256": "64ecd57274990a7f97a3994c4cf6fd2f7117c8cf7cd2cf6fbfd2c95796262930",
+  "timestamp_osm_base": "2026-07-28T02:16:18Z"
+ },
+ "schema": 1,
+ "seed": 20261222,
+ "share_forest_start_cells_within_x": 0.9976162403239862,
+ "strata": {
+  "S1": {
+   "N": 22,
+   "label": "kept patch",
+   "n": 22,
+   "pi": 1.0
+  },
+  "S2": {
+   "N": 135,
+   "label": "below-floor component",
+   "n": 22,
+   "pi": 0.16296296296296298
+  },
+  "S3a": {
+   "N": 1909,
+   "label": "buffer control",
+   "n": 25,
+   "pi": 0.013095861707700367
+  },
+  "S3b": {
+   "N": 74520,
+   "label": "interior control",
+   "n": 25,
+   "pi": 0.0003354804079441761
+  }
+ },
+ "task": "M1.9"
+}
