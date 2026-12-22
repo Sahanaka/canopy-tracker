@@ -336,8 +336,7 @@ def bundle_stage(out: Path, root: Path) -> dict[str, Any]:
     targets, units, _ = load_design(out)
     aoi = load_aoi()
     kept = gpd.read_file(root / "outputs" / "M1.7" / "patches.geojson")
-    roads = load_roads(out)
-    roads = roads[roads.highway.isin(F.ELIGIBLE_HIGHWAY)]
+    roads = F.eligible_ways(load_roads(out))
     below = units[units.stratum == "S2"].rename(columns={"unit_id": "patch_id"})
     layers = {
         "targets": targets.assign(visit_status="not_attempted", visit_note=""),
