@@ -64,3 +64,20 @@ Options considered (plan D4): (A) WorldCover tree union an early-period high-NBR
   (epsilon 0; 59.47 % at 0.01, 46.66 % at 0.1), whatever their early NBR; the early-period component adds forest, it never removes pixels the WorldCover side admitted. The other 38.28 % (epsilon 0) are non-forest unless the early component admits them. M1.10 field points are the check.
 - The mask is only as good as the early-period component, which does not exist until M1.5 delivers the baseline composite: ADR 0018 stays "proposed" with the threshold open until M1.6 can derive it from data.
 - Revisit if the owner approves JRC TMF or Hansen GFC as an additional source (each would need its own ADR and an ADR 0001 amendment), or if M1.6's with/without comparison shows the early component dominates the result.
+
+## Amendment (2026-12-22, M1.6)
+
+The accepted text above is unchanged. The owner decided, after the M1.6 science review, that the primary start-of-period mask for disturbance analysis is **`early_forest` alone** (baseline NDVI at or above the Gaussian-mixture cut of 0.6629, ADR 0023), not the union of Decision 1 and not the intersection. History: the owner first chose the **intersection** (WorldCover union AND early_forest) on 2026-12-21 after the phase-1 numbers, and changed to `early_forest` alone on 2026-12-22 after the review's numbers below. The union and the intersection are still computed and reported as sensitivities. Full record in ADR 0023. In this note "WorldCover tree" means any tree pixel in the 30 m cell (fraction > 0 in 2020 or 2021), as in Decision 1.
+
+- **Why WorldCover is not a necessary condition.** WorldCover is a 2020/2021 snapshot, which is the bias this ADR was written to avoid. Detection rates at the final k (11.5; cells with a qualifying drop, all AOI cells):
+
+  | Region | Cells | With a qualifying drop |
+  |---|---|---|
+  | early_forest and WorldCover tree | 74,922 | 1.41 % |
+  | **early_forest, no WorldCover tree** | **3,106** | **3.57 %** |
+  | WorldCover tree, not early_forest | 26,412 | 0.14 % |
+  | neither | 6,449 | 0.11 % |
+
+  The science review found the same pattern at k = 11.75 (3.48 % against 1.37 % in the intersection, 0.12 % for WorldCover without early_forest). Requiring WorldCover tree would remove the cells with the highest detection rate, which are the ones opened before 2020. WorldCover tree without early_forest has the lowest rate, so the union adds little.
+- **Cost, stated.** `early_forest` alone covers 70.37 % of AOI cells (78,028 cells) and keeps 52.81 % of the grass-in-both-years 10 m pixels (union 77.51 %, intersection 37.01 %, WorldCover union alone 61.72 %). Part of that 52.81 % may be the pre-2020 openings M1.6 looks for, and part is long-standing grass with a high baseline NDVI; which is which is a field question (M1.10). 14.3 % of detections fall in cells that are grass in both WorldCover years by majority and are flagged `grass_both_wc`.
+- **What the Consequences above now mean.** "The early-period component adds forest, it never removes pixels the WorldCover side admitted" describes the union. Under the primary mask the WorldCover side admits nothing by itself: 23.82 % of AOI cells are WorldCover tree with a baseline NDVI below the cut, and they are not searched. That they are mostly post-2003 regrowth is an interpretation, not a result; shaded slopes, tea and cells with few baseline scenes also fall there.
