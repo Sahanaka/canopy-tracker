@@ -27,7 +27,8 @@ report it. The likely fix is a QField project built in QGIS (ADR 0037).
 5. Record the four points below. Points 1 to 3 go in the layer `observations`, point 4 in `observations_private`.
    While doing so, make the two checks of the gate:
 
-   - **Gate item 1.** Open every drop-down list and compare its codes with the table in dry_run.md.
+   - **Gate item 1.** Open every drop-down list, including visit_status in the layer targets, and compare its codes with the table in docs/field/dry_run.md. (For `visit_status`, open target `U01` on
+     this test copy and look at the list.)
    - **Gate item 2.** Set opened = yes, leave removal_type empty and try to save: the form must refuse. Set target_id =
      U01, leave inside_outline empty and try to save: the form must refuse.
 
@@ -54,14 +55,17 @@ Codes each drop-down must offer (no more, no fewer):
 | `opening_nearby` | `yes`, `no` |
 | `observer_blind` | `yes`, `no` |
 | `openness_method` | `visual`, `glama`, `not_measured` |
+| `visit_status` (layer `targets`) | `visited`, `no_access`, `unsafe`, `not_attempted` |
 
 Also note anything awkward, for example an optional list that cannot be left empty, or a number box that will not stay
 empty.
 
 ## Copy back and check
 
-1. Close QField, then copy `highland_field.gpkg` and the `photos/` folder from the phone's copy of the kit to a folder
-   on the computer outside the repository. If a file ending `-wal` sits next to the `.gpkg`, copy it too: SQLite can
+1. Close QField, then copy `highland_field.gpkg` to a folder on the computer outside the repository, together with the
+   photo. Nothing in the kit fixes where QField stores photos (its default folder varies by version and device, see
+   [`form.md`](form.md)): find the photo file, and recreate the path that `photo_1` holds relative to that folder. If
+   `photo_1` is not of the form `photos/<name>.jpg`, gate item 5 fails: report the value as it is. If a file ending `-wal` sits next to the `.gpkg`, copy it too: SQLite can
    hold recent changes there (<https://sqlite.org/wal.html>).
 2. Run, with `<folder>` being the folder that contains `photos/`:
 
@@ -82,6 +86,9 @@ refuses files under `data/field/`. It prints the points read per layer (expect 3
 | 3 `gps_accuracy_m` and `gps_time_utc` filled, the time with `Z` or an offset | PASS / FAIL / NOT TESTED |
 | 4 `observed_at` like `2026-05-01T10:15:00+05:30` | PASS / FAIL / NOT TESTED |
 | 5 photo stored as `photos/<name>.jpg`, and the file present | PASS / FAIL / NOT TESTED |
+
+If the run warns that `removal_type` is missing on a point with `opened = yes`, the phone saved a form it should have
+refused: gate item 2 fails.
 
 The exit code is 0 when the points are valid and no item is FAIL. It does **not** mean the gate is passed: items 1 and
 2 are your observations, and a NOT TESTED item still has to be tested.

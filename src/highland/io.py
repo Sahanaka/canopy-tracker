@@ -102,7 +102,11 @@ GPKG_LAYERS: tuple[str, ...] = ("observations", "observations_private")
 PRIVATE_LAYER = "observations_private"
 # Gate items of ADR 0037 that only the phone can show (docs/field/dry_run.md holds the same text).
 GATE_PHONE_CHECKS: tuple[tuple[int, str], ...] = (
-    (1, "Open every drop-down list and compare its codes with the table in dry_run.md."),
+    (
+        1,
+        "Open every drop-down list, including visit_status in the layer targets, and compare "
+        "its codes with the table in docs/field/dry_run.md.",
+    ),
     (
         2,
         "Set opened = yes, leave removal_type empty and try to save: the form must refuse. Set "

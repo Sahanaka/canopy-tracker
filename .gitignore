@@ -13,7 +13,7 @@ outputs/*
 # field data: photos (EXIF GPS, size) and points on private land are never committed (ADR 0008)
 data/field/photos/
 data/field/private/
-# QField GeoPackages carry the observation layers, private points included: export GeoJSON instead (dry_run.md)
+# QField GeoPackages carry the observation layers, private points included: export GeoJSON instead (form.md, Export to GeoJSON)
 data/field/**/*.gpkg
 data/field/**/*.gpkg-wal
 data/field/**/*.gpkg-shm
