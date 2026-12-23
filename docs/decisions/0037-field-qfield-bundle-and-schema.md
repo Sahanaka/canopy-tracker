@@ -48,3 +48,9 @@ QGIS in the build environment.
   5. a photo is stored as `photos/<name>.jpg`, relative to the project.
 
   If any check fails, fix the forms (or build the `.qgz`) before the trip.
+
+## Amendment (proposed, M1.10 preparation)
+
+The accepted text above is unchanged. The gate is run with the procedure in `docs/field/dry_run.md`:
+`python -m highland.io --dry-run` reads the two observation layers of the GeoPackage directly (no QGIS export), skips
+only the position checks and reports gate items 3-5.

@@ -119,6 +119,9 @@ them, run `python -m highland.io` on the export, and check:
 
 If any check fails, fix the forms (or build the `.qgz`) before the trip.
 
+Step-by-step procedure with four test points, and a check that reads the `.gpkg` directly (`--dry-run`):
+[`dry_run.md`](dry_run.md).
+
 ## Export to GeoJSON
 
 In QGIS: right-click the layer, Export, Save Features As, format GeoJSON, CRS EPSG:4326, layer option `RFC7946=YES`.
