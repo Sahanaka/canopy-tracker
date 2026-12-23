@@ -40,6 +40,26 @@ FIELD_CLASSES: tuple[str, ...] = (
 OTHER_GROUP: frozenset[str] = frozenset({"tea", "grassland", "settlement", "other"})
 OPENED_VALUES: tuple[str, ...] = ("yes", "no", "unsure")
 OPENNESS_METHODS: tuple[str, ...] = ("visual", "glama", "not_measured")
+# M1.9 additions (ADR 0037, amends ADR 0008 D3); all optional.
+REMOVAL_TYPES: tuple[str, ...] = (
+    "clearfell",
+    "partial",
+    "burnt",
+    "landslide",
+    "infrastructure",
+    "other",
+    "unknown",
+)
+REPLANTED_VALUES: tuple[str, ...] = ("yes", "no", "unsure")
+YES_NO_VALUES: tuple[str, ...] = ("yes", "no")
+M19_FIELDS: tuple[str, ...] = (
+    "target_id",
+    "removal_type",
+    "replanted",
+    "inside_outline",
+    "opening_nearby",
+    "observer_blind",
+)
 # Classes usable as reference labels; `unsure` is excluded from training/accuracy, counted apart.
 REFERENCE_CLASSES: tuple[str, ...] = tuple(c for c in FIELD_CLASSES if c != "unsure")
 REQUIRED_FIELDS: tuple[str, ...] = (
@@ -58,7 +78,9 @@ PHOTO_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png")
 _KNOWN_FIELDS = frozenset(
     REQUIRED_FIELDS
     + PHOTO_FIELDS
+    + M19_FIELDS
     + (
+        "position_averaged_count",
         "canopy_open_pct",
         "secondary_class",
         "patch_id",
@@ -198,9 +220,14 @@ def _check_row(
         "secondary_class": FIELD_CLASSES,
         "opened": OPENED_VALUES,
         "openness_method": OPENNESS_METHODS,
+        "removal_type": REMOVAL_TYPES,
+        "replanted": REPLANTED_VALUES,
+        "inside_outline": YES_NO_VALUES,
+        "opening_nearby": YES_NO_VALUES,
+        "observer_blind": YES_NO_VALUES,
     }
     clean: dict[str, Any] = {}
-    for f in ("point_id", "observer", "patch_id", "position_source", "notes"):
+    for f in ("point_id", "observer", "patch_id", "target_id", "position_source", "notes"):
         clean[f] = text(f)
     for f, allowed in vocab.items():
         v = text(f)
@@ -215,6 +242,12 @@ def _check_row(
         )
     if sec == "unsure":
         bad("'secondary_class' cannot be 'unsure'; leave it empty")
+
+    if clean["removal_type"] is not None and clean["opened"] != "yes":
+        bad("'removal_type' is only allowed when 'opened' is yes")
+    elif clean["opened"] == "yes" and _is_null(row.get("removal_type")):
+        # a warning, not an error: points made before the field existed must still load
+        log.warning("%s: 'opened' is yes but 'removal_type' is empty", label)
 
     def whole(f: str, v: Any) -> int | None:
         try:
@@ -421,6 +454,12 @@ def load_field_points(
         *REQUIRED_FIELDS,
         "secondary_class",
         "patch_id",
+        "target_id",
+        "removal_type",
+        "replanted",
+        "inside_outline",
+        "opening_nearby",
+        "observer_blind",
         "position_source",
         "notes",
     ]
@@ -447,6 +486,11 @@ def load_field_points(
         ("secondary_class", FIELD_CLASSES),
         ("opened", OPENED_VALUES),
         ("openness_method", OPENNESS_METHODS),
+        ("removal_type", REMOVAL_TYPES),
+        ("replanted", REPLANTED_VALUES),
+        ("inside_outline", YES_NO_VALUES),
+        ("opening_nearby", YES_NO_VALUES),
+        ("observer_blind", YES_NO_VALUES),
     ):
         out[c] = pd.Categorical(out[c], categories=list(cats))
     for c in ("class", "opened", "openness_method"):

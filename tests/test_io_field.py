@@ -292,3 +292,57 @@ def test_not_measured_and_years_ago_accepted(aoi: gpd.GeoDataFrame, tmp_path: Pa
 def test_reference_classes() -> None:
     assert "unsure" not in hio.REFERENCE_CLASSES
     assert set(hio.REFERENCE_CLASSES) | {"unsure"} == set(hio.FIELD_CLASSES)
+
+
+def test_m19_optional_fields(aoi: gpd.GeoDataFrame, tmp_path: Path) -> None:
+    f = _write(
+        tmp_path,
+        [
+            {},
+            {
+                "opened": "yes",
+                "removal_type": "partial",
+                "replanted": "unsure",
+                "target_id": "ctl-r001c002",
+            },
+        ],
+    )
+    pts = load_field_points(f, aoi=aoi, now=NOW)
+    assert pd.isna(pts.loc[0, "target_id"])
+    assert pd.isna(pts.loc[0, "removal_type"])
+    assert pts.loc[1, "target_id"] == "ctl-r001c002"
+    assert pts.loc[1, "removal_type"] == "partial"
+    assert pts.loc[1, "replanted"] == "unsure"
+    assert set(pts["removal_type"].cat.categories) == set(hio.REMOVAL_TYPES)
+
+
+@pytest.mark.parametrize(
+    ("over", "rule"),
+    [
+        ({"opened": "yes", "removal_type": "felled"}, "'removal_type' value 'felled'"),
+        ({"opened": "no", "removal_type": "burnt"}, "only allowed when 'opened' is yes"),
+        ({"replanted": "maybe"}, "'replanted' value 'maybe'"),
+    ],
+)
+def test_m19_field_rules(over: dict, rule: str, aoi: gpd.GeoDataFrame, tmp_path: Path) -> None:
+    with pytest.raises(FieldDataError) as ei:
+        load_field_points(_write(tmp_path, [over]), aoi=aoi, now=NOW)
+    assert any(rule in m for m in ei.value.problems), ei.value.problems
+
+
+def test_loader_ignores_design_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "design").mkdir()
+    (tmp_path / "design" / "targets.geojson").write_text("{}")
+    monkeypatch.setattr(hio, "default_field_dir", lambda: tmp_path)
+    with pytest.raises(FileNotFoundError):
+        load_field_points()
+
+
+def test_opened_without_removal_type_warns(
+    aoi: gpd.GeoDataFrame, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    f = _write(tmp_path, [{"opened": "yes", "inside_outline": "yes", "opening_nearby": "no"}])
+    with caplog.at_level(logging.WARNING, logger="highland.io"):
+        pts = load_field_points(f, aoi=aoi, now=NOW)
+    assert "'removal_type' is empty" in caplog.text
+    assert pts.loc[0, "inside_outline"] == "yes" and pts.loc[0, "opening_nearby"] == "no"

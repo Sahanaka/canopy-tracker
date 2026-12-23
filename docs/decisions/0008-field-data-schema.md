@@ -53,3 +53,12 @@ ADR once there is data). Sources are listed in `docs/plans/M0.4.md`.
   - how field `opened` and `opened_years_ago` map to the disturbance-year analysis period (M1.9);
   - GPS-accuracy cut-off and the policy for hand-placed points with empty `gps_accuracy_m` (M1.9); sensor accuracy
     can be optimistic under canopy and on steep slopes.
+
+## Amendment (proposed, 2026-12-22, M1.9)
+
+The accepted text above is unchanged. ADR 0037 proposes the fields `target_id`, `removal_type`, `replanted`,
+`inside_outline`, `opening_nearby`, `observer_blind` (`yes`, `no`) and `position_averaged_count`. `removal_type` includes `infrastructure`, is allowed
+only when `opened = yes`, and is required by the form then (the loader warns if it is missing). The observer field has
+no default. ADR 0036 proposes
+answers to the open items listed above (GPS rule, hand-placed points, clock tolerance, homogeneous area and
+"dominant"), and ADR 0038 how `opened` and `opened_years_ago` map to the analysis period.
