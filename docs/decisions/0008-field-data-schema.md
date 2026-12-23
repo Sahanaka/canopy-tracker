@@ -54,7 +54,7 @@ ADR once there is data). Sources are listed in `docs/plans/M0.4.md`.
   - GPS-accuracy cut-off and the policy for hand-placed points with empty `gps_accuracy_m` (M1.9); sensor accuracy
     can be optimistic under canopy and on steep slopes.
 
-## Amendment (proposed, 2026-12-22, M1.9)
+## Amendment (accepted by the owner on 2026-12-23, M1.9)
 
 The accepted text above is unchanged. ADR 0037 proposes the fields `target_id`, `removal_type`, `replanted`,
 `inside_outline`, `opening_nearby`, `observer_blind` (`yes`, `no`) and `position_averaged_count`. `removal_type` includes `infrastructure`, is allowed

@@ -1,6 +1,6 @@
 # 0036 — Field targets, GPS rule, clock tolerance and homogeneous area
 
-- **Status:** proposed (approved as part of the M1.9 plan; this record awaits review)
+- **Status:** accepted by the owner on 2026-12-23 (fix-loop GPS rule D5 confirmed)
 - **Date:** 2026-12-22
 - **Task:** M1.9 (resolves open items of ADR 0008)
 
