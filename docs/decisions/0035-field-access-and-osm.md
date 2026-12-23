@@ -1,6 +1,6 @@
 # 0035 — Access from OpenStreetMap: eligible ways, distance, zone and snapshot
 
-- **Status:** proposed (approved as part of the M1.9 plan; this record awaits review)
+- **Status:** accepted by the owner on 2026-12-23 (road data from the third-party Overpass instance kept)
 - **Date:** 2026-12-22
 - **Task:** M1.9
 

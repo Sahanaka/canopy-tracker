@@ -60,7 +60,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
 - [ ] **M1.8b Publish viewer to GitHub Pages** — `.github/workflows/pages.yml` (deferred by the owner, 2026-12-22)
   - A workflow with SHA-pinned actions that publishes the committed `viewer/` as ADR 0033 describes.
   - Owner settings **[human]**: Pages source set to "GitHub Actions"; the `github-pages` environment allows `task/M0.0-kit-setup`.
-- [ ] **M1.9 Field-check sheet**
+- [x] **M1.9 Field-check sheet**
   - Notebook (`notebooks/08_field_sheet.ipynb`) that picks ~20 reachable patches (near roads/paths if available from OpenStreetMap), exports them for QField, and later compares field points to the map (confusion table).
 - [ ] **M1.10 Field visits** **[human]** — at least 10 patches checked; ~30 pine and ~20 native reference points, plus turpentine, eucalyptus and *Alstonia* points wherever encountered (for M2).
 - [ ] **M1.11 Milestone write-up** — `docs/milestone-1.md`: what works, accuracy against field points, known failure modes; link to the live 3D viewer.

@@ -1,6 +1,6 @@
 # 0038 — Field verdicts, confusion table and what can be estimated
 
-- **Status:** proposed (approved as part of the M1.9 plan; this record awaits review)
+- **Status:** accepted by the owner on 2026-12-23 (fix-loop verdicts D8 confirmed, including `infrastructure` as a severe opening)
 - **Date:** 2026-12-22
 - **Task:** M1.9
 

@@ -1,6 +1,6 @@
 # 0037 — QField bundle, sheet and field-schema additions
 
-- **Status:** proposed (approved as part of the M1.9 plan; this record awaits review)
+- **Status:** accepted by the owner on 2026-12-23 (fix-loop schema changes D6/D7 confirmed)
 - **Date:** 2026-12-22
 - **Task:** M1.9 (amends ADR 0008 D3)
 

@@ -1,6 +1,6 @@
 # 0034 — Field sample: strata, sizes and order
 
-- **Status:** proposed (the owner approved the M1.9 plan with these defaults on 2026-12-22; this record awaits review)
+- **Status:** accepted by the owner on 2026-12-23 (sample design, blinding, and the fix-loop changes D4/D8 confirmed)
 - **Date:** 2026-12-22
 - **Task:** M1.9
 
