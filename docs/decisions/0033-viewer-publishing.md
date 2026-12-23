@@ -35,9 +35,9 @@ merged into (ADR 0006).
 
 - unpkg sees each visitor's IP address; it is the only third party.
 - A viewer rebuild adds the changed binary files to the git history (at most `files_bytes` each time).
-- Range requests on GitHub Pages are untested until the first deploy (M1.8b).
+- Range requests on GitHub Pages work: the first deploy (2026-12-23, `pages` run 51273147399) answered PMTiles range requests with HTTP 206 for all three layers.
 
-## Amendment (proposed, 2026-12-23, M1.8b)
+## Amendment (accepted by the owner on 2026-12-23, M1.8b)
 
 The accepted text above is unchanged. `.github/workflows/pages.yml` implements the planned workflow. The three
 actions are pinned to the commits of their latest release tags, read with `git ls-remote --tags` from
@@ -52,4 +52,4 @@ https://github.com/actions/deploy-pages on 2026-12-23:
 The build job checks that `viewer/index.html` and `viewer/data/manifest.json` exist and that `viewer/` is under
 100 MB (CLAUDE.md), then uploads `viewer/` as is. The viewer uses relative paths only, so it works under the
 project path `/canopy-tracker/`. The site would be https://sahanaka.github.io/canopy-tracker/ (GitHub's default for a
-project site; not yet deployed). Range requests on Pages stay untested until the first deploy.
+project site; deployed 2026-12-23).

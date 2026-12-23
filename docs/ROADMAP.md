@@ -57,7 +57,7 @@ Tasks marked **[human]** need the owner (field work, drawing, decisions); agents
   - `highland.viewer.build()` regenerates `viewer/data/` from `outputs/`; documented in `viewer/README.md`. Total viewer size < 100 MB.
   - Footer note: 3D is for viewing; measurements come from the 2D outputs. Vertical exaggeration stated on screen.
   - Verified by a Playwright smoke test (page loads, layers toggle, no console errors) that runs locally, not in CI.
-- [ ] **M1.8b Publish viewer to GitHub Pages** — `.github/workflows/pages.yml` (deferred by the owner, 2026-12-22)
+- [x] **M1.8b Publish viewer to GitHub Pages** — `.github/workflows/pages.yml` (deferred by the owner, 2026-12-22)
   - A workflow with SHA-pinned actions that publishes the committed `viewer/` as ADR 0033 describes.
   - Owner settings **[human]**: Pages source set to "GitHub Actions"; the `github-pages` environment allows `task/M0.0-kit-setup`.
 - [x] **M1.9 Field-check sheet**
