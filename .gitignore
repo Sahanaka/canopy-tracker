@@ -13,6 +13,10 @@ outputs/*
 # field data: photos (EXIF GPS, size) and points on private land are never committed (ADR 0008)
 data/field/photos/
 data/field/private/
+# QField GeoPackages carry the observation layers, private points included: export GeoJSON instead (dry_run.md)
+data/field/**/*.gpkg
+data/field/**/*.gpkg-wal
+data/field/**/*.gpkg-shm
 
 # downloaded CDN files for the offline viewer test (python -m highland.viewer vendor)
 .cache/
