@@ -4,7 +4,8 @@ A MapLibre GL JS page showing the M1.7 patches over Copernicus GLO-30 terrain an
 true-colour image. **3D is for viewing, never for measuring**: every number comes from the 2D
 outputs (`outputs/M1.7`). Vertical exaggeration is 1x unless changed, and is always shown.
 
-**The viewer is not yet deployed.** Run it locally with `serve` (below).
+It is deployed at https://sahanaka.github.io/canopy-tracker/. Run it locally with `serve` (below).
+**Field observers: do not open it before your visits.**
 
 ## Regenerate `data/`
 
@@ -46,7 +47,8 @@ shell executable.
 
 ## Publishing
 
-Not deployed: GitHub Pages publishing is deferred (roadmap M1.8b, ADR 0033).
+`.github/workflows/pages.yml` publishes the committed `viewer/` to GitHub Pages on a push to
+`task/M0.0-kit-setup` that changes `viewer/` or the workflow file itself, or when started by hand (ADR 0033).
 
 ## Third parties, licences and privacy
 

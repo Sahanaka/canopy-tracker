@@ -213,23 +213,70 @@ def test_period_bounds(tmp_path: Path, field_year: int, slack: int, verdict: str
     assert v.verdict.iloc[0] == verdict
 
 
-def test_units_after_the_last_attempt_are_not_in_the_sample(tmp_path: Path) -> None:
+def test_a_trailing_gap_inside_the_stop_is_non_response(tmp_path: Path) -> None:
     targets, units = _design()
-    # positions 1 and 3 attempted: position 2 is a gap, 4 to 7 were never reached
-    pts = _load(tmp_path, [_feature("a", 0), _feature("c", 2)])
-    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
-    assert list(v.verdict) == ["not_opened", "not_visited", "not_opened"] + ["not_reached"] * 4
+    # positions 1 and 3 attempted, stop at 5: 2, 4 and 5 are missing answers, 6 and 7 are outside
+    pts = _load(tmp_path, [_feature("a", 0, **_yes("clearfell")), _feature("c", 2)])
+    m = F.match_points(pts, targets, units)
+    v = F.unit_verdicts(m, pts, targets, 2005, 2026, planned_stop=5)
+    assert list(v.verdict) == [
+        "confirmed",
+        "not_visited",
+        "not_opened",
+        "not_visited",
+        "not_visited",
+        "not_reached",
+        "not_reached",
+    ]
+    assert not v.extra_visit.any()
     est = F.stratum_estimates(v, FRAME)
-    assert est.loc["S1", ["n_sampled", "nonresponse"]].tolist() == [3, 1]
-    assert est.loc["S2", ["n_sampled", "nonresponse"]].tolist() == [0, 0]
-    assert est.loc["S2", "pi"] == 0
-    assert F.confusion_table(v).not_reached.sum() == 4
-    visits = pd.DataFrame({"target_id": ["ctl-r004c004"], "visit_status": ["no_access"]})
-    w = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026, visits)
-    assert list(w.verdict)[3:] == ["not_visited", "not_visited", "not_reached", "not_reached"]
-    est = F.stratum_estimates(w, FRAME)
+    assert est.loc["S2", ["n_sampled", "nonresponse", "n_eval"]].tolist() == [1, 1, 0]
     assert est.loc["S3a", ["n_sampled", "nonresponse"]].tolist() == [1, 1]
-    assert est.loc["S3a", "pi"] == pytest.approx(0.01)
+    assert est.loc["S3b", ["n_sampled", "nonresponse"]].tolist() == [0, 0]
+    assert est.loc["S2", "pi"] == pytest.approx(1 / 135)
+    assert est.loc["S3a", ["bound_none", "bound_all"]].tolist() == [0.0, 1.0]
+    assert est.loc["S1", ["bound_none", "bound_all"]].tolist() == [
+        pytest.approx(1 / 3),
+        pytest.approx(2 / 3),
+    ]
+    visits = pd.DataFrame({"target_id": ["ctl-r004c004"], "visit_status": ["no_access"]})
+    w = F.unit_verdicts(m, pts, targets, 2005, 2026, visits, planned_stop=5)
+    assert w.set_index("target_id").loc["ctl-r004c004", "reason"] == "no_access"
+
+
+def test_a_visit_beyond_the_stop_does_not_stretch_the_sample(tmp_path: Path) -> None:
+    targets, units = _design()
+    pts = _load(
+        tmp_path,
+        [
+            _feature("a", 0),
+            _feature("f", 5, **_yes("clearfell", opened_years_ago=7), opening_nearby="yes"),
+            _feature("g", 6, dx=200.0),
+        ],
+    )
+    m = F.match_points(pts, targets, units)
+    v = F.unit_verdicts(m, pts, targets, 2005, 2026, planned_stop=3)
+    assert list(v.verdict)[3:] == ["not_reached"] * 4
+    assert list(v.extra_visit) == [False] * 5 + [True, False]
+    assert v.extra_verdict.iloc[5] == "confirmed" and pd.isna(v.point_id.iloc[5])
+    est = F.stratum_estimates(v, FRAME)
+    assert est.loc["S3b", ["n_sampled", "confirmed"]].tolist() == [0, 0]
+    assert est.loc["S1", "n_sampled"] == 3 and est.loc["S2", "n_sampled"] == 0
+    res = F.compare_results(pts, targets, units, [], FRAME, 2005, 2026, planned_stop=3)
+    assert (res["planned_stop"], res["n_units_in_sample"], res["n_extra_visits"]) == (3, 3, 1)
+    assert res["years"]["n"] == 0 and res["estimates"]["S3b"]["confirmed"] == 0
+    text, _ = F.compare_report(pts, targets, units, [], FRAME, 2005, 2026, planned_stop=3)
+    assert "Visits beyond the planned stop" in text
+    assert "3 in the planned sample (schedule positions 1 to 3" in text
+
+
+def test_default_stop_keeps_every_position_up_to_43(tmp_path: Path) -> None:
+    targets, units = _design()
+    targets["visit_order"] = [1, 2, 3, 41, 42, 43, 44]
+    pts = _load(tmp_path, [_feature("a", 0)])
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
+    assert F.PLANNED_STOP == 43
+    assert list(v.verdict) == ["not_opened"] + ["not_visited"] * 5 + ["not_reached"]
 
 
 def test_bounds_and_nearby_footprint(tmp_path: Path) -> None:
@@ -343,7 +390,96 @@ def test_query_bbox_contains_aoi() -> None:
 
 def test_compare_without_field_files_is_polite(tmp_path: Path) -> None:
     (tmp_path / "data" / "field" / "design").mkdir(parents=True)
-    assert R.compare_stage(tmp_path / "out", tmp_path) == {"status": "no_field_files"}
+    result = R.compare_stage(tmp_path / "out", tmp_path, visits_finished=True)
+    assert result == {"status": "no_field_files"}
+
+
+def test_compare_refuses_before_the_visits_are_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert R.compare_stage(tmp_path / "out", tmp_path) == {"status": "visits_not_finished"}
+    monkeypatch.setattr(R, "load_aoi", lambda: AOI)
+    assert R.main(["compare", "--root", str(tmp_path)]) == 1
+    assert not list(tmp_path.rglob("field_check_*")) and not list(tmp_path.rglob("*.json"))
+
+
+def _leaves(value: object) -> list[object]:
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in [k, *_leaves(v)]]
+    if isinstance(value, list):
+        return [x for v in value for x in _leaves(v)]
+    return [value]
+
+
+def test_results_equal_the_report_and_hold_no_id_or_coordinate(tmp_path: Path) -> None:
+    targets, units = _design()
+    pts = _load(
+        tmp_path,
+        [
+            _feature("pointa", 0, **_yes("clearfell", opened_years_ago=7), observer_blind="yes"),
+            _feature("pointc", 2, **_yes("partial")),
+            _feature("pointe", 5),
+            _feature("pointg", 6, dx=200.0),
+        ],
+        private=[_feature("secret", 4, opening_nearby="yes", notes="house of X")],
+    )
+    res = F.compare_results(pts, targets, units, [], FRAME, 2005, 2026)
+    text, table = F.compare_report(pts, targets, units, [], FRAME, 2005, 2026)
+    v = F.unit_verdicts(F.match_points(pts, targets, units), pts, targets, 2005, 2026)
+    est = F.stratum_estimates(v, FRAME)
+    assert res["table"] == table.to_dict(orient="index")
+    assert res["estimates"]["S1"]["share"] == est.loc["S1", "share"] == 0.5
+    assert res["estimates"]["S1"]["ci_lo"] == F.wilson(1, 2)[0]
+    assert res["estimates"]["S3a"]["pi"] == 0.01
+    assert res["estimates"]["S3a"]["share_nearby"] is None
+    assert res["zone_opened"]["share"] == F.zone_opened(est)["share"]
+    assert res["s3a_nearby"] == {"with_opening": 1, "with_point": 1}
+    assert res["years"] == {"n": 1, "strict": 1, "lenient": 1, "field_minus_label": {"0": 1}}
+    assert res["n_private_points"] == 1
+    assert res["observer_blind_points"] == {"not_recorded": 4, "yes": 1}
+    assert res["verdict_by_class"]["pine"]["confirmed"] == 1 and res["disclosure_note"]
+    assert (res["planned_stop"], res["n_extra_visits"]) == (43, 0)
+    primary = res["sensitivity"][0]
+    assert primary["S1"] == {"confirmed": 1, "evaluable": 2} and "| primary | 1/2 |" in text
+    assert res["sensitivity"][-1]["rule"] == "confirmed excluding infrastructure"
+    json.dumps(res, allow_nan=False)
+    ids = {*targets.target_id, *pts.point_id, "house of X"}
+    assert not ids & {x for x in _leaves(res) if isinstance(x, str)}
+    raw = json.dumps(res)
+    assert not any(i in raw for i in ids)
+    for geom in [*pts.geometry, *pts.to_crs(32644).geometry]:
+        for value in (geom.x, geom.y):
+            assert f"{value:.3f}" not in raw and str(int(value)) not in raw.split('"')
+
+
+def test_compare_stage_writes_aggregates_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets, units = _design()
+    pts = _load(tmp_path, [_feature("pointa", 0)])
+    field = tmp_path / "data" / "field"
+    (field / "design").mkdir(parents=True)
+    (field / "private").mkdir()
+    (field / "pub.geojson").write_text("{}")
+    (field / "private" / "home-of-x.geojson").write_text("{}")
+    strata = {k: {"N": n} for k, n in FRAME.items()}
+    design = {"strata": strata, "first_drop_year": 2005, "last_drop_year": 2026}
+    (field / "design" / "design.json").write_text(json.dumps(design))
+    (field / "design" / "targets_M1.9.geojson").write_text("{}")
+    (tmp_path / "outputs" / "M1.7").mkdir(parents=True)
+    (tmp_path / "outputs" / "M1.7" / "patches.csv").write_text("patch_id\nq\n")
+    monkeypatch.setattr("highland.io.load_field_points", lambda files: pts)
+    targets["real_id"] = targets.target_id
+    monkeypatch.setattr(R, "committed_targets", lambda *a: targets)
+    monkeypatch.setattr(R, "sample_polygons", lambda *a: units)
+    monkeypatch.setattr(F, "unit_caveats", lambda patches, ids: [""] * len(targets))
+    out = tmp_path / "outputs" / "M1.9"
+    assert R.compare_stage(out, tmp_path, visits_finished=True)["status"] == "ok"
+    res = json.loads((out / "field_results.json").read_text())
+    assert (out / "confusion.csv").exists() and len(list(out.glob("field_check_*.md"))) == 1
+    assert res["n_points"] == 1 and res["inputs_sha256"]["private_files"] == 1
+    assert "home-of-x" not in json.dumps(res)
+    assert "data/field/pub.geojson" in res["inputs_sha256"]["files"]
 
 
 def test_cached_osm_is_never_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

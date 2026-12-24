@@ -65,6 +65,9 @@ STRATUM_LABELS: dict[str, str] = {
 }
 SAMPLE_SIZES: dict[str, int | None] = {"S1": None, "S2": 22, "S3a": 25, "S3b": 25}
 SEED = 20261222
+# The realised sample is schedule positions 1 to PLANNED_STOP, fixed before the first visit
+# (ADR 0039, proposed).
+PLANNED_STOP = 43
 AOI_INSET_M = 15.0  # control centres lie at least half a cell inside the AOI (ADR 0034)
 TEA_NOTE_IDS: tuple[str, ...] = ("2024-r243c313",)  # ADR 0029: one-year dip, may be tea pruning
 
@@ -708,7 +711,7 @@ def _map_png(
     plt.close(fig)
 
 
-def _card(r: Any, area: str, png: bytes) -> str:
+def _card(r: Any, area: str, png: bytes, planned_stop: int) -> str:
     esc = html.escape
     boxes = " ".join(f"&#9744; {c}" for c in CHECKLIST)
     way = f"{r.road_dist_m:.0f} m to nearest {esc(str(r.road_highway))} (straight line)"
@@ -725,9 +728,14 @@ def _card(r: Any, area: str, png: bytes) -> str:
     )
     body = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows)
     data = base64.b64encode(png).decode("ascii")
+    kind, mark = "card", ""
+    if r.visit_order == planned_stop:
+        mark = ' <span class="stop">LAST UNIT: stop after this one</span>'
+    elif r.visit_order > planned_stop:
+        kind, mark = "card beyond", ' <span class="stop">AFTER THE STOP: do not visit</span>'
     return (
-        f'<section class="card"><h2>{r.visit_order}. {esc(r.target_id)} '
-        f"<small>area {area}</small></h2>"
+        f'<section class="{kind}"><h2>{r.visit_order}. {esc(r.target_id)} '
+        f"<small>area {area}</small>{mark}</h2>"
         f'<div class="row"><img src="data:image/png;base64,{data}" alt="map of {esc(r.target_id)}">'
         f"<div><table>{body}</table><p>{boxes}</p>"
         '<p class="write">inside the outline in QField: yes / no<br>'
@@ -749,6 +757,10 @@ table { border-collapse: collapse; } th, td { text-align: left; padding: 1px 6px
 .note { font-weight: bold; } .write { line-height: 2.2; }
 .safety { border: 2px solid #000; padding: 4px 10px; }
 .front { break-after: page; }
+.stop { border: 2px solid #000; padding: 0 4px; font-weight: bold; }
+.beyond { border: 3px dashed #000; background: #ddd; print-color-adjust: exact; }
+tr.beyond td { background: #ddd; print-color-adjust: exact; }
+.index td.stop { text-align: center; }
 """
 
 
@@ -760,12 +772,14 @@ def render_sheet(
     aoi_bounds_utm: Sequence[float],
     dest: Path,
     intro: str = "",
+    planned_stop: int = PLANNED_STOP,
 ) -> Path:
     """Write sheet/index.html (self-contained; print to PDF) and maps/*.png; return the html path.
 
     `targets` are blinded (neutral target_id, scheduled visit_order, elev_diff_m, max_slope_deg);
     `units` holds their polygons (unit_id = neutral id). Nothing about stratum, label year or
-    size is printed. `basemap` is (3, y, x) uint8 and its transform.
+    size is printed. `basemap` is (3, y, x) uint8 and its transform. All units are listed;
+    those after visit_order `planned_stop` are marked as not to be visited.
     """
     dest = Path(dest)
     (dest / "maps").mkdir(parents=True, exist_ok=True)
@@ -780,10 +794,16 @@ def render_sheet(
     for r in t.itertuples():
         png = dest / "maps" / f"{r.target_id}.png"
         _map_png(png, (r.x, r.y), polys[r.target_id], ways, *basemap)
-        cards.append(_card(r, r.area, png.read_bytes()))
+        cards.append(_card(r, r.area, png.read_bytes(), planned_stop))
+    stop_row = (
+        f'<tr><td class="stop" colspan="5">STOP: number {planned_stop} is the last unit. '
+        "Do not visit the units below.</td></tr>"
+    )
     index = "".join(
-        f"<tr><td>{r.visit_order}</td><td>{html.escape(r.target_id)}</td>"
+        f"<tr{" class='beyond'" if r.visit_order > planned_stop else ''}>"
+        f"<td>{r.visit_order}</td><td>{html.escape(r.target_id)}</td>"
         f"<td>{r.area}</td><td>{r.road_dist_m:.0f}</td><td>&#9744;</td></tr>"
+        + (stop_row if r.visit_order == planned_stop else "")
         for r in t.itertuples()
     )
     safety = "".join(f"<li>{s}</li>" for s in SAFETY)
@@ -793,9 +813,11 @@ def render_sheet(
 <div class="front"><h1>Field-check sheet (M1.9)</h1>
 <p>{html.escape(intro)}</p>
 <div class="safety"><h2>Safety and permission</h2><ul>{safety}</ul></div>
-<p><b>Order.</b> Take the units in the order of the schedule (1, 2, 3, ...). Units after the last
-one you try are simply not part of this trip. A unit you pass over before that counts as a missing
-answer: record why in visit_status (no_access, unsafe, not_attempted). Do not pick units by what
+<p><b>Order.</b> Take the units in the order of the schedule (1, 2, 3, ...) and
+<b>stop after number {planned_stop}</b>. Set visit_status for every unit up to number
+{planned_stop} (visited, no_access, unsafe, not_attempted), and keep the statuses of earlier trips
+in every visits export. A unit up to {planned_stop} that you cannot reach counts as a missing
+answer: do not replace it, and do not go past {planned_stop} instead. Do not pick units by what
 they look like.</p>
 <p><b>At each unit.</b> Walk to the target (orange cross) and check in QField that you are inside
 the outline; say so in the form. Judge the unit itself (for a single cell, the 30 m square): has
@@ -981,12 +1003,14 @@ def unit_verdicts(
     include_manual: bool = False,
     slack: int = YEAR_SLACK,
     severe: Sequence[str] = SEVERE_TYPES,
+    planned_stop: int = PLANNED_STOP,
 ) -> pd.DataFrame:
     """Return one row per sampled unit with its field verdict (the point nearest the target wins).
 
-    `visits` holds target_id and visit_status from the QField targets layer. Units after the last
-    one attempted in the visit_order schedule are "not_reached" (outside the realised sample);
-    earlier units without a counting point are "not_visited" with the reason.
+    `visits` holds target_id and visit_status from the QField targets layer. Units at visit_order
+    1 to `planned_stop` are the sample: without a counting point they are "not_visited" with the
+    reason. Later units are "not_reached"; one visited all the same has `extra_visit` True and its
+    verdict in `extra_verdict` only, so it enters no estimate (ADR 0039).
     """
     status = (
         dict(zip(visits.target_id, visits.visit_status, strict=True)) if visits is not None else {}
@@ -1032,10 +1056,14 @@ def unit_verdicts(
             row["nearby"] = first.opening_nearby == "yes"
         rows.append(row)
     out = pd.DataFrame(rows)
+    beyond = out.visit_order > planned_stop
     untouched = (out.verdict == "not_visited") & (out.reason == "not_attempted")
-    last = out.visit_order[~untouched].max() if (~untouched).any() else 0
-    beyond = untouched & (out.visit_order > last)
-    out.loc[beyond, ["verdict", "reason"]] = ["not_reached", ""]
+    out["extra_visit"] = beyond & ~untouched
+    out["extra_verdict"] = out.verdict.where(out.extra_visit, "")
+    out.loc[beyond, ["verdict", "reason", "other_points"]] = ["not_reached", "", ""]
+    out.loc[beyond, ["point_id", "class"]] = None
+    out.loc[beyond, "field_year"] = math.nan
+    out.loc[beyond, "nearby"] = False
     return out
 
 
@@ -1207,11 +1235,14 @@ def rejections(
     targets: pd.DataFrame,
     first_drop_year: int,
     last_drop_year: int,
+    planned_stop: int = PLANNED_STOP,
 ) -> pd.DataFrame:
-    """Return counts of points inside a unit that did not count, by stratum, reason and verdict."""
+    """Return counts of points inside a sample unit that did not count, by stratum and reason."""
+    order = dict(zip(targets.target_id, targets.visit_order, strict=True))
     stratum = dict(zip(targets.target_id, targets.stratum, strict=True))
     by_id = points.set_index("point_id", drop=False)
     bad = matches[matches.status.isin(["far", "not_ticked", "margin", "manual"])]
+    bad = bad[[order[u] <= planned_stop for u in bad.unit_id]]
     rows = [
         {
             "stratum": stratum[r.unit_id],
@@ -1287,6 +1318,138 @@ def _s3a_nearby_line(verdicts: pd.DataFrame) -> str:
     )
 
 
+def sensitivity_counts(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str],
+    frame_n: Mapping[str, int],
+    first_drop_year: int,
+    last_drop_year: int,
+    visits: pd.DataFrame | None = None,
+    planned_stop: int = PLANNED_STOP,
+) -> list[tuple[str, dict[str, tuple[int, int]]]]:
+    """Return (rule, {stratum: (confirmed, evaluable) units}) per sensitivity rule (ADR 0038)."""
+    without = tuple(t for t in SEVERE_TYPES if t != "infrastructure")
+    # label, match rule, DRMS floor (m), hand-placed included, year slack, severe types
+    variants = [("primary", "target", None, False, YEAR_SLACK, SEVERE_TYPES)]
+    variants.append(
+        ("accuracy-margin rule, reported", "accuracy", None, False, YEAR_SLACK, SEVERE_TYPES)
+    )
+    variants += [
+        (f"accuracy-margin rule, at least {d} m", "accuracy", d, False, YEAR_SLACK, SEVERE_TYPES)
+        for d in CANOPY_DRMS_M
+    ]
+    variants.append(("hand-placed included", "target", None, True, YEAR_SLACK, SEVERE_TYPES))
+    variants.append(
+        ("period starts 2 years early", "target", None, False, YEAR_SLACK + 1, SEVERE_TYPES)
+    )
+    variants.append(
+        ("confirmed excluding infrastructure", "target", None, False, YEAR_SLACK, without)
+    )
+    out = []
+    for name, rule, drms, manual, slack, severe in variants:
+        m = match_points(points, targets, units, known_ids, rule, drms)
+        v = unit_verdicts(
+            m,
+            points,
+            targets,
+            first_drop_year,
+            last_drop_year,
+            visits,
+            manual,
+            slack,
+            severe,
+            planned_stop,
+        )
+        e = stratum_estimates(v, frame_n).loc[list(STRATA)]
+        cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
+        out.append((name, {k: (int(c), int(n)) for k, c, n in cells}))
+    return out
+
+
+def _plain(value: Any) -> Any:
+    """Return the value with numpy scalars made plain and NaN made None, for JSON."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
+
+
+def compare_results(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str],
+    frame_n: Mapping[str, int],
+    first_drop_year: int,
+    last_drop_year: int,
+    visits: pd.DataFrame | None = None,
+    planned_stop: int = PLANNED_STOP,
+) -> dict[str, Any]:
+    """Return the aggregates of `compare_report` unrounded: unit counts and shares (0-1).
+
+    No unit, patch or point id and no coordinate is in the result. A missing value is None.
+    """
+    years_span = (first_drop_year, last_drop_year)
+    matches = match_points(points, targets, units, known_ids)
+    verdicts = unit_verdicts(
+        matches, points, targets, *years_span, visits, planned_stop=planned_stop
+    )
+    est = stratum_estimates(verdicts, frame_n)
+    years = year_agreement(verdicts)
+    classed = verdicts[verdicts["class"].notna()]
+    by_class = pd.crosstab(classed["class"], classed.verdict) if len(classed) else pd.DataFrame()
+    seen = verdicts[(verdicts.stratum == "S3a") & verdicts.point_id.notna()]
+    blind = points.observer_blind.astype(object).fillna("not_recorded").value_counts()
+    return _plain(
+        {
+            "n_points": len(points),
+            "n_private_points": int(points.private.sum()),
+            "n_units": len(targets),
+            "planned_stop": planned_stop,
+            "n_units_in_sample": int((verdicts.verdict != "not_reached").sum()),
+            "n_extra_visits": int(verdicts.extra_visit.sum()),
+            "observer_blind_points": blind.to_dict(),
+            "table": confusion_table(verdicts).to_dict(orient="index"),
+            "estimates": est.to_dict(orient="index"),
+            "zone_opened": zone_opened(est),
+            "verdict_by_class": by_class.to_dict(orient="index"),
+            "disclosure_note": "Small counts in verdict_by_class, with private-land points, may "
+            "identify a place: check before committing this file.",
+            "s3a_nearby": {"with_opening": int(seen.nearby.sum()), "with_point": len(seen)},
+            "years": {
+                "n": len(years),
+                "strict": int(years.strict.sum()),
+                "lenient": int(years.lenient.sum()),
+                "field_minus_label": years["diff"].value_counts().sort_index().to_dict(),
+            },
+            "sensitivity": [
+                {"rule": name}
+                | {k: {"confirmed": c, "evaluable": n} for k, (c, n) in counts.items()}
+                for name, counts in sensitivity_counts(
+                    points,
+                    targets,
+                    units,
+                    known_ids,
+                    frame_n,
+                    *years_span,
+                    visits,
+                    planned_stop,
+                )
+            ],
+            "rejections": rejections(matches, points, targets, *years_span, planned_stop).to_dict(
+                orient="records"
+            ),
+        }
+    )
+
+
 def compare_report(
     points: gpd.GeoDataFrame,
     targets: pd.DataFrame,
@@ -1297,6 +1460,7 @@ def compare_report(
     last_drop_year: int,
     visits: pd.DataFrame | None = None,
     caveats: Mapping[str, str] | None = None,
+    planned_stop: int = PLANNED_STOP,
 ) -> tuple[str, pd.DataFrame]:
     """Return (markdown report without any coordinates, confusion table) for the field points.
 
@@ -1304,7 +1468,9 @@ def compare_report(
     """
     years_span = (first_drop_year, last_drop_year)
     matches = match_points(points, targets, units, known_ids)
-    verdicts = unit_verdicts(matches, points, targets, *years_span, visits)
+    verdicts = unit_verdicts(
+        matches, points, targets, *years_span, visits, planned_stop=planned_stop
+    )
     table = confusion_table(verdicts)
     est = stratum_estimates(verdicts, frame_n)
     years = year_agreement(verdicts)
@@ -1317,7 +1483,8 @@ def compare_report(
         "",
         f"{len(points)} field points ({int(points.private.sum())} on private land), "
         f"{len(targets)} sampled units, "
-        f"{int((verdicts.verdict != 'not_reached').sum())} reached in the visit schedule. "
+        f"{int((verdicts.verdict != 'not_reached').sum())} in the planned sample (schedule "
+        f"positions 1 to {planned_stop}, ADR 0039). "
         "Rules: ADR 0036 (GPS) and ADR 0038 (verdicts).",
         "Confirmed = severe opening (clearfell, burnt, landslide, infrastructure). Partial "
         "openings are not "
@@ -1364,7 +1531,7 @@ def compare_report(
     if (est.loc[list(STRATA), "nonresponse"] > 0).any():
         out += [
             "",
-            "**Some units inside the reached part of the schedule have no verdict "
+            "**Some units inside the planned sample have no verdict "
             "(non-response):** the evaluable units may not be a random sample; see the bounds.",
         ]
     out += ["", "## Opening year", ""]
@@ -1382,39 +1549,19 @@ def compare_report(
         cross = pd.crosstab(classed["class"], classed.verdict)
         out += ["", "## Verdict by field class", "", _md(cross)]
     out += ["", "## Sensitivity (confirmed / evaluable units)", ""]
-    # label, match rule, DRMS floor (m), hand-placed included, year slack
-    variants = [("primary", "target", None, False, YEAR_SLACK)]
-    variants.append(("accuracy-margin rule, reported", "accuracy", None, False, YEAR_SLACK))
-    variants += [
-        (f"accuracy-margin rule, at least {d} m", "accuracy", d, False, YEAR_SLACK)
-        for d in CANOPY_DRMS_M
+    rows = [
+        {"rule": name} | {k: f"{c}/{n}" for k, (c, n) in counts.items()}
+        for name, counts in sensitivity_counts(
+            points, targets, units, known_ids, frame_n, *years_span, visits, planned_stop
+        )
     ]
-    variants.append(("hand-placed included", "target", None, True, YEAR_SLACK))
-    variants.append(("period starts 2 years early", "target", None, False, YEAR_SLACK + 1))
-    rows = []
-    for name, rule, drms, manual, slack in variants:
-        m = match_points(points, targets, units, known_ids, rule, drms)
-        v = unit_verdicts(m, points, targets, *years_span, visits, manual, slack)
-        e = stratum_estimates(v, frame_n).loc[list(STRATA)]
-        cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
-        rows.append({"rule": name} | {k: f"{int(c)}/{int(n)}" for k, c, n in cells})
-    v = unit_verdicts(
-        matches,
-        points,
-        targets,
-        *years_span,
-        visits,
-        severe=tuple(t for t in SEVERE_TYPES if t != "infrastructure"),
-    )
-    e = stratum_estimates(v, frame_n).loc[list(STRATA)]
-    cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
-    rows.append(
-        {"rule": "confirmed excluding infrastructure"}
-        | {k: f"{int(c)}/{int(n)}" for k, c, n in cells}
-    )
     out += [_md(pd.DataFrame(rows), index=False), "", "## Rejected points", ""]
-    rejected = rejections(matches, points, targets, *years_span)
+    rejected = rejections(matches, points, targets, *years_span, planned_stop)
     out.append(_md(rejected, index=False) if len(rejected) else "No point was rejected.")
+    extra = verdicts[verdicts.extra_visit]
+    if len(extra):
+        out += ["", "## Visits beyond the planned stop (in no estimate)", ""]
+        out.append(_md(extra[["target_id", "extra_verdict"]], index=False))
     noted = verdicts[verdicts.target_id.isin([k for k, v in (caveats or {}).items() if v])]
     if len(noted):
         frame = noted[["target_id", "real_id", "verdict"]].assign(

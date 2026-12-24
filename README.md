@@ -9,6 +9,10 @@ and watershed risk. Everything runs locally on a laptop.
 
 The badge shows CI on the integration branch `task/M0.0-kit-setup`.
 
+- [Milestone 1 write-up](docs/milestone-1.md) (draft, not yet checked in the field): what the map shows and where it fails.
+- [Live 3D viewer](https://sahanaka.github.io/canopy-tracker/). 3D is for viewing, never for measuring.
+  **Field observers: do not open it before your visits.**
+
 ## How to run
 
 Create the pinned environment (Python 3.13, see `environment.yml`) and activate it. Only direct dependencies and the listed geospatial libraries are pinned; other transitive
@@ -27,7 +31,7 @@ Set up and run the checks:
 pre-commit install                        # once per clone
 pre-commit run --all-files                # ruff, nbstripout, YAML and whitespace checks
 pytest -m "not network and not viewer"    # offline tests (what CI runs)
-pytest -m network                         # tests that need the network (none yet)
+pytest -m network                         # tests that need the network
 ```
 
 The area of interest is drawn by the owner; see [`data/aoi/README.md`](data/aoi/README.md) and validate it with
@@ -38,7 +42,7 @@ Optional 3D notebook views and the viewer smoke test (see ADR 0005):
 ```bash
 micromamba install -n highland -f environment-3d.yml
 playwright install chromium
-pytest -m viewer                          # none yet; local only
+pytest -m viewer                          # browser test of the viewer; local only
 ```
 
 ## Where things are
