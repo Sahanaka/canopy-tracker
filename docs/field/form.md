@@ -13,7 +13,7 @@ disturbance map (M1.9) and to train the class map (M2.3). **Every value is what 
    you, not the single tree you stand under. If the surroundings are mixed, say so with `secondary_class` and
    `notes`, and where possible stand away from stand edges and roads. For **M2 `class` reference
    points**, stand at least 15 m plus your reported GPS accuracy from any visible stand edge; "dominant" means the
-   largest share of the upper canopy, with no percentage threshold (ADR 0036, proposed; revisit at M2.3). This edge rule
+   largest share of the upper canopy, with no percentage threshold (ADR 0036; revisit at M2.3). This edge rule
    does **not** apply to the M1.9 sample units (see below).
 3. Stand where you measure and wait for the GPS to settle. Points you place by hand on the map are allowed, but the
    form records them as `position_source = manual`.
@@ -79,8 +79,9 @@ Notes on the entries:
   accuracy by default and reported as separate counts (`highland.io.REFERENCE_CLASSES` is the class list without
   `unsure`).
 - **GPS accuracy:** recorded, never filtered here. Sensor accuracy can be optimistic under canopy and on steep slopes.
-  For the M1.9 comparison a point counts for a unit only if it lies inside it, at least `gps_accuracy_m` from its
-  edge; hand-placed points are reported apart (ADR 0036, proposed).
+  For the M1.9 comparison a point counts for a unit if it lies inside it, no farther from the target than the unit's
+  edge margin, and `inside_outline` is `yes`; hand-placed points are reported apart (ADR 0036). The accuracy value
+  is used only in a sensitivity rule (ADR 0038).
 - **Photos:** QField's default picture folder and file name vary by version and device, so after the first point check
   that the exported `photo_1` value looks like `photos/....jpg`. Copy the picture files into `data/field/photos/`
   (git-ignored) if you want the loader's `photo_root` check.
