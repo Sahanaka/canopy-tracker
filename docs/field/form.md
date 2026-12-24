@@ -16,9 +16,9 @@ disturbance map (M1.9) and to train the class map (M2.3). **Every value is what 
    largest share of the upper canopy, with no percentage threshold (ADR 0036; revisit at M2.3). This edge rule
    does **not** apply to the M1.9 sample units (see below).
 3. Stand where you measure and wait for the GPS to settle. Points you place by hand on the map are allowed, but the
-   form records them as `position_source = manual`.
+   form records them as `position_source = manual`. An empty `gps_accuracy_m` also marks a point as hand-placed.
 4. **Privacy:** do not record homes or people. Points on private land go in the `private` layer (see below), never in
-   the public file. Photos stay out of git.
+   the public file and never in a committed plot. Photos stay out of git.
 5. Observer is initials or a handle, never a full name.
 
 ## Layer setup in QGIS (once, on the computer)
@@ -75,9 +75,9 @@ Notes on the entries:
   value on update" unticked for `observed_at` (otherwise editing a point later would overwrite the time).
   `gps_time_utc` is the satellite clock, to cross-check the phone clock. Times without an offset are rejected (not
   guessed); the loader converts to UTC.
-- **`unsure`:** `class = unsure` and `opened = unsure` are honest answers. Such points are excluded from training and
-  accuracy by default and reported as separate counts (`highland.io.REFERENCE_CLASSES` is the class list without
-  `unsure`).
+- **`unsure`:** `class = unsure` and `opened = unsure` are honest answers, reported as separate counts.
+  `opened = unsure` is left out of the comparison with the map; `class = unsure` is left out of class training
+  (`highland.io.REFERENCE_CLASSES` is the class list without `unsure`).
 - **GPS accuracy:** recorded, never filtered here. Sensor accuracy can be optimistic under canopy and on steep slopes.
   For the M1.9 comparison a point counts for a unit if it lies inside it, no farther from the target than the unit's
   edge margin, and `inside_outline` is `yes`; hand-placed points are reported apart (ADR 0036). The accuracy value
@@ -93,9 +93,12 @@ outlines, `roads_osm`, `aoi`, and the empty `observations` and `observations_pri
 (`outputs/M1.9/sheet/index.html`). Units have neutral ids (`U01`...). The sheet and phone do not say what the map shows
 there, on purpose: **do not look it up before or during the trip.**
 
-- Take units in the order of the visit schedule. Set `visit_status` on the `targets` layer for every unit you tried or
-  passed over (`visited`, `no_access`, `unsafe`, `not_attempted`). Units after the last one you try are simply not part
-  of the trip.
+- Take units in the order of the visit schedule and **stop after number 43** (ADR 0039, proposed). The sheet and the
+  phone list more units; leave those after number 43 alone.
+- Set `visit_status` on the `targets` layer for **every unit up to number 43** (`visited`, `no_access`, `unsafe`,
+  `not_attempted`). A unit you cannot reach counts as a missing answer: do not replace it.
+- **Every visits export must include the statuses from earlier trips**: keep using the same project, and do not start
+  from a fresh copy of the GeoPackage.
 - **Stand at the target** and check in QField that you are inside the unit's outline; record that in `inside_outline`.
   Put the unit id in `target_id`.
 - **Judge the unit itself** (for a single cell, the 30 m square), not your wider surroundings: `opened`, and if yes

@@ -11,8 +11,8 @@ I've added new QField exports to data/field/ (<file names>). More visits are sti
 
 1. Validate them with highland.io.load_field_points(); report any schema
    errors without editing my files.
-2. Count points by class. Report class = unsure and opened = unsure as a
-   separate count (ADR 0008 D4b).
+2. Count points by class. Report class = unsure and opened = unsure as
+   separate counts (ADR 0008 D4b).
 3. Nothing else: do not run the comparison, do not open data/field/design/design.json,
    do not plot points over the map, do not add them to the viewer and do not suggest
    which units to visit next. I follow the visit schedule.
@@ -25,11 +25,13 @@ My field visits are finished. The exports are in data/field/.
 
 1. Validate them with highland.io.load_field_points(); report any schema
    errors without editing my files.
-2. Count points by class. Points with class or opened = unsure are excluded from
-   accuracy and training by default (ADR 0008 D4b); report them as a separate count.
+2. Count points by class. opened = unsure is left out of the comparison with the
+   map, class = unsure out of class training (ADR 0008 D4b); report both as
+   separate counts.
 3. Run the comparison once:
    python -m highland.field_run compare --visits-finished
-4. Plot the points over the latest disturbance map.
+4. Plot the points over the latest disturbance map. Never commit a plot that shows
+   a point with private == True.
 5. Add the checked field points as a layer in the 3D viewer (class colours,
    photo filename in the popup). Drop every row with private == True: private-land
    points are never added to the viewer, not merely rounded; no home locations.

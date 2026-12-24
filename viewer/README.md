@@ -48,7 +48,7 @@ shell executable.
 ## Publishing
 
 `.github/workflows/pages.yml` publishes the committed `viewer/` to GitHub Pages on a push to
-`task/M0.0-kit-setup` that changes `viewer/`, or when started by hand (ADR 0033).
+`task/M0.0-kit-setup` that changes `viewer/` or the workflow file itself, or when started by hand (ADR 0033).
 
 ## Third parties, licences and privacy
 
