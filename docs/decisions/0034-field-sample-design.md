@@ -58,3 +58,10 @@ over the whole AOI (non-forest is outside Module A).
 - With n near 22–25, 95 % intervals are roughly ±0.2; M1.11 must report them.
 - Non-response (permission, safety) breaks the random-sample property; it is recorded with a reason, flagged and
   bounded (ADR 0038).
+
+## Amendment (proposed, 2026-12-24, M1.11)
+
+The accepted text above is unchanged. ADR 0039 (proposed) would end the realised sample differently: it is schedule
+positions 1-43, fixed before the first visit, not the units up to the last one attempted. A unit in those positions
+without a counting point is non-response, also at the end of the list, and is never replaced. Units beyond position
+43 are `not_reached` and in no estimate, even if visited. This takes effect only if the owner accepts ADR 0039.
