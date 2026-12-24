@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from highland import field as F
+from highland.aoi import load_aoi
 
 log = logging.getLogger(__name__)
 
@@ -33,10 +34,13 @@ DESIGN = "data/field/design/design.json"
 FIGURE_MAX_BYTES = 500_000  # per PNG (ADR 0039)
 FIGURES_MAX_BYTES = 1_500_000  # all PNGs together (ADR 0039)
 CELL_HA = 0.09  # one 30 m cell
-VISIT_UNITS = 43  # stopping point of the visit schedule (ADR 0039)
+SHADOW_FLAG = 0.5  # share of clear observations in shadow that flags a cell (ADR 0022)
 
 M16 = "outputs/M1.6/run_summary.json"
 M17 = "outputs/M1.7/run_summary.json"
+PAIRS = "outputs/M1.6/year_pair_stats.csv"
+SHADOWS = "outputs/M1.5/ls_*_shadow.tif"
+TARGETS = "data/field/design/targets_M1.9.geojson"
 
 # key: (file, dotted field, format, unit). Lists are indexed by number.
 FILE_NUMBERS: dict[str, tuple[str, str, str, str]] = {
@@ -51,6 +55,12 @@ FILE_NUMBERS: dict[str, tuple[str, str, str, str]] = {
     "m17.kept_ha": (M17, "patches.area_ha_kept", "{:.2f}", "ha"),
     "m17.dropped": (M17, "patches.n_dropped", "{:,}", "components"),
     "m17.min_cells": (M17, "patches.min_cells", "{:,}", "cells"),
+    "m16.n_drop": (M16, "final.fdr_uncertainty.n_drop", "{:,}", "cells"),
+    "m17.at_mask_edge": (M17, "patches.n_at_mask_edge", "{:,}", "patches"),
+}
+
+# Entries from the committed field design alone, so that CI can recompute them.
+DESIGN_NUMBERS: dict[str, tuple[str, str, str, str]] = {
     "design.upper_ha": (DESIGN, "precision.upper_ha_if_none_opened", "{:,.0f}", "ha"),
     "design.upper_ratio": (DESIGN, "precision.ratio", "{:.1f}", "times"),
     "design.mapped_ha": (DESIGN, "precision.mapped_ha", "{:.1f}", "ha"),
@@ -110,8 +120,12 @@ ADR_NUMBERS: dict[str, tuple[str, str, str, str]] = {
     ),
     "fdr.percent": ("0025", "9", "%", "An estimated FDR of about 9 %"),
     "era.step_year": ("0024", "2013", "season-year", "Only 2013 shows a step"),
-    "late.first_year": ("0025", "2019", "season-year", "Drop years 2019, 2020, 2021"),
-    "late.last_year": ("0025", "2021", "season-year", "Drop years 2019, 2020, 2021"),
+    "ls.slc_off_year": (
+        "0021",
+        "2012",
+        "season-year",
+        "2012 is flagged `slc_off_only` (L7 SLC-off alone)",
+    ),
     "floor.ha": ("0028", "1.17", "ha", "Minimum size 13 cells (1.17 ha)"),
     "floor.rises": ("0028", "2", "components", "2 rise components against 20 drop components"),
     "floor.drops": ("0028", "20", "components", "2 rise components against 20 drop components"),
@@ -124,7 +138,7 @@ ADR_NUMBERS: dict[str, tuple[str, str, str, str]] = {
     ),
     "viewer.exaggeration": ("0032", "1", "×", "**Exaggeration:** 1x (default)"),
     "stats.level": ("0038", "95", "%", "with Wilson 95 % limits"),
-    "visit.units": ("0039", "43", "units", "after about 43 units"),
+    "visit.units": ("0039", "43", "units", "the realised sample is schedule positions 1-43"),
     "visit.kept": ("0039", "10", "patches", "about 10 kept patches"),
     "visit.ctl_lo": ("0039", "11", "units", "11 or 12 units in each control stratum"),
     "visit.ctl_hi": ("0039", "12", "units", "11 or 12 units in each control stratum"),
@@ -133,25 +147,42 @@ ADR_NUMBERS: dict[str, tuple[str, str, str, str]] = {
 MARKER = re.compile(r"<!--n:([\w.]+)-->")
 
 # Forms that would let a reader tie a unit or a place to the map (ADR 0034).
+_START = r"(?<![A-Za-z0-9])"
 BLINDING_PATTERNS: dict[str, re.Pattern[str]] = {
-    "unit id": re.compile(r"\bU\d{2,3}\b"),
-    "patch id": re.compile(r"\b\d{4}-r\d{3}c\d{3}\b"),
-    "control id": re.compile(r"\bctl-r\d{3}c\d{3}\b"),
-    "cell index": re.compile(r"(?<![-\w])r\d{3}c\d{3}\b"),
+    "unit id": re.compile(_START + r"[Uu][ -]?\d{1,3}(?![A-Za-z0-9])"),
+    "patch id": re.compile(_START + r"\d{4}-r\d{3}c\d{3}(?!\d)", re.IGNORECASE),
+    "control id": re.compile(_START + r"ctl-r\d{3}c\d{3}(?!\d)", re.IGNORECASE),
+    "cell index": re.compile(r"(?<![-A-Za-z0-9])r\d{3}c\d{3}(?!\d)", re.IGNORECASE),
     "longitude or latitude": re.compile(
-        r"(?<![\d.])(?:(?:79|8[0-2])\.\d{3,}|[5-9]\.\d{4,})(?!\d)|\d+\.\d+\s?°\s?[NSEW]\b"
+        r"(?<![\d.])(?:(?:79|8[0-2])\.\d{3,}|[5-9]\.\d{4,})(?!\d)"
+        r"|\d+\.\d+\s?°?\s?[NSEW](?![A-Za-z0-9])"
+        r"|(?<![A-Za-z0-9])[NSEW]\s?°?\s?\d{1,3}\.\d+"
+        r"|\d{1,3}\s?°\s?\d{1,2}\s?['′]"
     ),
-    "UTM coordinate": re.compile(r"(?<![\d.,])(?:4[89]\d|7[45]\d)[ ,]?\d{3}(?![\d,])"),
+    "UTM coordinate": re.compile(r"(?<![\d.,])(?:4[89]\d|7[4-6]\d)[ ,]?\d{3}(?![\d,])"),
 }
+_SHORT_DEGREES = re.compile(r"(?<![\d.,])[5-9]\.\d{2,3}(?!\d)")
+AOI_MARGIN_DEG = 0.01
 
 
 def blinding_problems(text: str) -> list[str]:
-    """Return one line per unit, patch or control id or coordinate found in the text (no units)."""
-    return [
+    """Return one line per unit, patch or control id or coordinate found in the text (no units).
+
+    A number with 2 or 3 decimals counts as a latitude if it lies within AOI_MARGIN_DEG (degrees)
+    of the latitudes of data/aoi/aoi.geojson.
+    """
+    found = [
         f"{name}: {m.group(0)}"
         for name, pattern in BLINDING_PATTERNS.items()
         for m in pattern.finditer(text)
     ]
+    _, south, _, north = load_aoi().total_bounds
+    found += [
+        f"latitude in the AOI range: {m.group(0)}"
+        for m in _SHORT_DEGREES.finditer(text)
+        if south - AOI_MARGIN_DEG <= float(m.group(0)) <= north + AOI_MARGIN_DEG
+    ]
+    return found
 
 
 def _flat(text: str) -> str:
@@ -185,12 +216,7 @@ def _entry(value: Any, fmt: str, unit: str, source: dict[str, str], sha: str) ->
     }
 
 
-def collect_numbers(root: Path) -> dict[str, dict]:
-    """Return every number of the write-up with its printed text, unit, source and source sha256.
-
-    Areas are in ha, shares in percent. Needs outputs/M1.5 to M1.7 under `root`; reads only the
-    aggregates of the field design, never its per-unit list.
-    """
+def _cached_json(root: Path) -> Any:
     cache: dict[str, Any] = {}
 
     def load(name: str) -> Any:
@@ -198,69 +224,165 @@ def collect_numbers(root: Path) -> dict[str, dict]:
             cache[name] = json.loads((root / name).read_text(encoding="utf-8"))
         return cache[name]
 
-    out: dict[str, dict] = {}
-    for key, (name, dotted, fmt, unit) in FILE_NUMBERS.items():
+    return load
+
+
+def _from_files(root: Path, table: dict[str, tuple[str, str, str, str]]) -> dict[str, dict]:
+    load = _cached_json(root)
+    out = {}
+    for key, (name, dotted, fmt, unit) in table.items():
         source = {"file": name, "field": dotted}
         out[key] = _entry(_lookup(load(name), dotted), fmt, unit, source, _sha(root / name))
+    return out
 
-    design, design_sha = load(DESIGN), _sha(root / DESIGN)
+
+def design_numbers(root: Path) -> dict[str, dict]:
+    """Return the entries computed from the committed design aggregates alone (ha, units)."""
+    out = _from_files(root, DESIGN_NUMBERS)
+    design, sha = _cached_json(root)(DESIGN), _sha(root / DESIGN)
     strata = design["strata"]
-    computed: dict[str, tuple[Any, str, str, str]] = {
-        "design.units": (
-            sum(v["n"] for v in strata.values()),
-            "{:,}",
-            "units",
-            "sum of strata.*.n",
-        ),
-        "design.controls": (
-            strata["S3a"]["n"] + strata["S3b"]["n"],
-            "{:,}",
-            "units",
-            "strata.S3a.n + strata.S3b.n",
-        ),
-    }
+
+    def add(key: str, value: Any, unit: str, how: str) -> None:
+        out[key] = _entry(value, "{:,}", unit, {"file": DESIGN, "field": how}, sha)
+
+    add("design.units", sum(v["n"] for v in strata.values()), "units", "sum of strata.*.n")
+    controls = strata["S3a"]["n"] + strata["S3b"]["n"]
+    add("design.controls", controls, "units", "strata.S3a.n + strata.S3b.n")
     frame = {k: v["N"] for k, v in strata.items()}
     for key, n in (("visit.upper_ha_lo", 12), ("visit.upper_ha_hi", 11)):
         ha = F.zone_precision(frame, {"S3a": n, "S3b": n}, design["precision"]["mapped_ha"])
-        computed[key] = (
+        add(
+            key,
             int(round(ha["upper_ha_if_none_opened"], -2)),
-            "{:,}",
             "ha",
             f"highland.field.zone_precision with strata.*.N and n = {n} per control stratum, "
             "rounded to 100 ha",
         )
-    for key, (value, fmt, unit, how) in computed.items():
-        out[key] = _entry(value, fmt, unit, {"file": DESIGN, "field": how}, design_sha)
+    return out
 
-    dropped_ha = round(_lookup(load(M17), "patches.cells_dropped") * CELL_HA, 2)
-    out["m17.dropped_ha"] = _entry(
-        dropped_ha,
+
+def shadow_at_targets(root: Path) -> tuple[int, int, str]:
+    """Return (flagged targets, season-years, sha256) of the yearly shadow layers at the targets.
+
+    A target (count, 0 to the number of sampled units) is flagged if its cell has a share of
+    shadowed clear observations of at least SHADOW_FLAG (0-1) in any season-year. Only the two
+    counts leave this function.
+    """
+    import geopandas as gpd
+    import numpy as np
+    import rasterio
+
+    paths = sorted(root.glob(SHADOWS))
+    if not paths:
+        raise FileNotFoundError(SHADOWS)
+    targets = gpd.read_file(root / TARGETS)
+    flagged = np.zeros(len(targets), dtype=bool)
+    for path in paths:
+        with rasterio.open(path) as src:
+            points = targets.to_crs(src.crs).geometry
+            band = src.descriptions.index("shadow_share") + 1
+            share = np.array(
+                [v[0] for v in src.sample(zip(points.x, points.y, strict=True), indexes=band)]
+            )
+        flagged |= share >= SHADOW_FLAG
+    joined = "".join(_sha(p) for p in [*paths, root / TARGETS])
+    return int(flagged.sum()), len(paths), hashlib.sha256(joined.encode()).hexdigest()
+
+
+def output_numbers(root: Path) -> dict[str, dict]:
+    """Return the entries that need outputs/M1.5 to M1.7 (cells, ha, NBR, %, counts)."""
+    out = _from_files(root, FILE_NUMBERS)
+    load = _cached_json(root)
+
+    def add(key: str, value: Any, fmt: str, unit: str, name: str, how: str, sha: str) -> None:
+        out[key] = _entry(value, fmt, unit, {"file": name, "field": how}, sha)
+
+    add(
+        "m17.dropped_ha",
+        round(_lookup(load(M17), "patches.cells_dropped") * CELL_HA, 2),
         "{:.2f}",
         "ha",
-        {"file": M17, "field": f"patches.cells_dropped x {CELL_HA} ha"},
+        M17,
+        f"patches.cells_dropped x {CELL_HA} ha",
         _sha(root / M17),
     )
+    final = load(M16)["final"]
+    add(
+        "m16.fdr_target", round(100 * final["q"]), "{}", "%", M16, "100 x final.q", _sha(root / M16)
+    )
+    with (root / PAIRS).open(encoding="utf-8", newline="") as f:
+        sigma = max(
+            float(r["sigma"])
+            for r in csv.DictReader(f)
+            if r["era_boundary"] == "True" and int(r["drop_year"]) >= final["first_drop_year"]
+        )
+    add(
+        "m16.nbr_boundary_hi",
+        final["k"] * sigma,
+        "{:.2f}",
+        "NBR",
+        PAIRS,
+        "final.k x largest sigma of the searched era_boundary pairs",
+        _sha(root / PAIRS),
+    )
+    flagged, years, sha = shadow_at_targets(root)
+    how = f"at the points of {TARGETS}: "
+    add(
+        "shadow.flagged",
+        flagged,
+        "{}",
+        "targets",
+        SHADOWS,
+        how + f"targets with shadow_share >= {SHADOW_FLAG} in any season-year",
+        sha,
+    )
+    add("shadow.years", years, "{}", "season-years", SHADOWS, "number of layers", sha)
+    return out
 
+
+def adr_numbers(root: Path) -> dict[str, dict]:
+    """Return the ADR entries whose quote is still in its ADR (check_document reports the rest)."""
+    out = {}
     for key, (number, text, unit, quote) in ADR_NUMBERS.items():
         path = adr_path(root / DECISIONS, number)
         if path is None or quote not in _flat(path.read_text(encoding="utf-8")):
-            raise ValueError(f"{key}: quote not found in ADR {number}: {quote!r}")
-        source = {"adr": number, "quote": quote}
+            continue
         out[key] = {
-            "value": float(text.replace(",", "")) if "." in text else int(text.replace(",", "")),
+            "value": int(text.replace(",", "")) if "." not in text else float(text),
             "text": text,
             "unit": unit,
-            "source": source,
+            "source": {"adr": number, "quote": quote},
             "sha256": _sha(path),
         }
-    return dict(sorted(out.items()))
+    return out
+
+
+def collect_numbers(root: Path) -> dict[str, dict]:
+    """Return every number of the write-up with its printed text, unit, source and source sha256.
+
+    Areas are in ha, shares in percent. Needs outputs/M1.5 to M1.7 under `root`; reads only
+    aggregates of the field design. Raises ValueError if an ADR quote has gone.
+    """
+    adr = adr_numbers(root)
+    gone = sorted(ADR_NUMBERS.keys() - adr.keys())
+    if gone:
+        raise ValueError(f"ADR quote not found for: {', '.join(gone)}")
+    return dict(sorted((output_numbers(root) | design_numbers(root) | adr).items()))
+
+
+def _agrees(text: str, value: Any) -> bool:
+    """Return True if the value rounds to the printed text (same unit)."""
+    shown = text.replace(",", "")
+    decimals = len(shown.partition(".")[2])
+    return abs(float(value) - float(shown)) <= 0.5 * 10**-decimals + 1e-9
 
 
 def check_document(md: str, numbers: dict, decisions: Path = ROOT / DECISIONS) -> list[str]:
     """Return the problems of the marked numbers in a page (empty if none; no units).
 
-    Problems: a marker with an unknown key, printed text that differs from the entry, an ADR
-    quote that is not in that ADR, or a printed text that is not in its own quote.
+    Problems: a marker with an unknown key, printed text that differs from the entry, a value
+    that does not round to its printed text, an ADR quote that is not in that ADR, or a printed
+    text that is not in its own quote.
     """
     problems = []
     for m in MARKER.finditer(md):
@@ -275,6 +397,8 @@ def check_document(md: str, numbers: dict, decisions: Path = ROOT / DECISIONS) -
             shown = re.search(r"[\d.,]*$", before).group(0)
             problems.append(f"{key}: page prints {shown!r}, numbers.json says {text!r}")
     for key, entry in numbers.items():
+        if "value" in entry and not _agrees(entry["text"], entry["value"]):
+            problems.append(f"{key}: value {entry['value']} is not printed {entry['text']!r}")
         source = entry["source"]
         if "adr" not in source:
             continue
@@ -397,14 +521,18 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     numbers = json.loads(raw)
     problems = check_document(md, numbers, root / DECISIONS)
     problems += blinding_problems(md) + blinding_problems(raw)
-    notes = [f"unmarked number: {n}" for n in unmarked_numbers(md)]
-    if all((root / name).exists() for name in (M16, M17)):
-        more, hashes = compare_numbers(numbers, collect_numbers(root))
-        problems += more
-        notes += hashes
+    problems += [f"unmarked number: {n}" for n in unmarked_numbers(md)]
+    fresh = design_numbers(root) | adr_numbers(root)
+    skip = ADR_NUMBERS.keys() - fresh.keys()  # a gone quote is already a problem
+    notes: list[str] = []
+    if all((root / name).exists() for name in (M16, M17, PAIRS)) and list(root.glob(SHADOWS)):
+        fresh |= output_numbers(root)
     else:
-        notes.append("outputs/ absent: numbers.json not compared with the outputs")
-    return problems, notes
+        skip |= {k for k, v in numbers.items() if v["source"].get("file", "").startswith("out")}
+        notes.append("outputs/ absent: only the design and ADR numbers were recomputed")
+    committed = {k: v for k, v in numbers.items() if k not in skip}
+    more, hashes = compare_numbers(committed, fresh)
+    return problems + more, notes + hashes
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from highland import field as F
 from highland import milestone as M
 
 QUOTE = "kept **22 patches** in all"
@@ -54,6 +55,18 @@ def test_unknown_key_and_missing_quote(decisions: Path) -> None:
         "at 6.76 ° N",
         "easting 489185",
         "northing 758 064",
+        "northing 762,500",
+        "unit u7",
+        "unit U 12",
+        "unit u-07",
+        "U07_note",
+        "2031-R001C002",
+        "CTL-R001C002",
+        "6°48'12\" north",
+        "6.76N",
+        "N 6.76",
+        "latitude 6.80",
+        "latitude 6.858",
     ],
 )
 def test_blinding_catches_ids_and_coordinates(text: str) -> None:
@@ -63,7 +76,8 @@ def test_blinding_catches_ids_and_coordinates(text: str) -> None:
 def test_blinding_leaves_ordinary_numbers() -> None:
     text = (
         "110,889 cells, 78,028 in the mask, 74,520 controls, NDVI 0.6629, 104.76 ha, Landsat "
-        "5, 7, 8 and 9, ADRs 0024 and 0038, 10.5066/P9IAXOVV, 100 km², about 1,700 ha."
+        "5, 7, 8 and 9, ADRs 0024 and 0038, 10.5066/P9IAXOVV, 100 km², about 1,700 ha, "
+        "0.60 NBR, 8.7 times, 9.13 m, 6.99 m, 16 of 22."
     )
     assert M.blinding_problems(text) == []
 
@@ -145,3 +159,38 @@ def test_committed_numbers_match_the_outputs() -> None:
         pytest.skip("outputs/ absent")
     problems, _ = M.compare_numbers(json.loads(RAW), M.collect_numbers(ROOT))
     assert problems == []
+
+
+def test_value_must_round_to_the_printed_text() -> None:
+    entry = {"text": "1,700", "value": 1700, "source": {"file": "f", "field": "x"}}
+    assert M.check_document("", {"a": entry}) == []
+    assert M.check_document("", {"a": entry | {"value": 1800}}) == [
+        "a: value 1800 is not printed '1,700'"
+    ]
+
+
+def test_design_numbers_are_recomputed_without_outputs() -> None:
+    committed = json.loads(RAW)
+    fresh = M.design_numbers(ROOT)
+    assert M.compare_numbers({k: committed[k] for k in fresh}, fresh)[0] == []
+
+
+def test_adr_stop_equals_the_code_constant() -> None:
+    assert M.ADR_NUMBERS["visit.units"][1] == str(F.PLANNED_STOP)
+
+
+def test_check_reports_a_gone_quote_and_an_unmarked_number(tmp_path: Path) -> None:
+    for name in (M.DOCUMENT, M.NUMBERS, Path(M.DESIGN)):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    (tmp_path / M.DECISIONS).mkdir(parents=True)
+    for adr in (ROOT / M.DECISIONS).glob("*.md"):
+        (tmp_path / M.DECISIONS / adr.name).write_bytes(adr.read_bytes())
+    assert M.check(tmp_path)[0] == []
+    adr = M.adr_path(tmp_path / M.DECISIONS, "0028")
+    adr.write_text(adr.read_text(encoding="utf-8").replace("13 cells (1.17 ha)", "13 cells"))
+    page = tmp_path / M.DOCUMENT
+    page.write_text(page.read_text(encoding="utf-8").replace("## What works", "## What 77 works"))
+    problems = M.check(tmp_path)[0]
+    assert "floor.ha: quote not found in ADR 0028" in problems
+    assert "unmarked number: 77" in problems

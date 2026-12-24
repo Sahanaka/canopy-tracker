@@ -149,26 +149,6 @@
   },
   "sha256": "a8a04ca20c9cb4083098513bace473d4869781aa0e8bd580c91f2fce12ce1cda"
  },
- "late.first_year": {
-  "value": 2019,
-  "text": "2019",
-  "unit": "season-year",
-  "source": {
-   "adr": "0025",
-   "quote": "Drop years 2019, 2020, 2021"
-  },
-  "sha256": "c01f99c2857fe0f96b03ec0fcfcc0d156ded0457c5b66418737c30ac9194f77a"
- },
- "late.last_year": {
-  "value": 2021,
-  "text": "2021",
-  "unit": "season-year",
-  "source": {
-   "adr": "0025",
-   "quote": "Drop years 2019, 2020, 2021"
-  },
-  "sha256": "c01f99c2857fe0f96b03ec0fcfcc0d156ded0457c5b66418737c30ac9194f77a"
- },
  "ls.baseline_first": {
   "value": 2000,
   "text": "2000",
@@ -239,6 +219,16 @@
   },
   "sha256": "c3c719dfda03e6dfca016a0c293e1c3b37558e3c088d5e138eaaecadafee5ffe"
  },
+ "ls.slc_off_year": {
+  "value": 2012,
+  "text": "2012",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "2012 is flagged `slc_off_only` (L7 SLC-off alone)"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
  "m16.cells": {
   "value": 1164,
   "text": "1,164",
@@ -246,6 +236,16 @@
   "source": {
    "file": "outputs/M1.6/run_summary.json",
    "field": "final.n_detected"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.fdr_target": {
+  "value": 10,
+  "text": "10",
+  "unit": "%",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "100 x final.q"
   },
   "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
  },
@@ -279,6 +279,26 @@
   },
   "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
  },
+ "m16.n_drop": {
+  "value": 958,
+  "text": "958",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.fdr_uncertainty.n_drop"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.nbr_boundary_hi": {
+  "value": 0.597,
+  "text": "0.60",
+  "unit": "NBR",
+  "source": {
+   "file": "outputs/M1.6/year_pair_stats.csv",
+   "field": "final.k x largest sigma of the searched era_boundary pairs"
+  },
+  "sha256": "3c26db41e63ef15c4cad743ebff1b5869b1c234c507dec2b19672969e2969be4"
+ },
  "m16.nbr_hi": {
   "value": 0.538,
   "text": "0.54",
@@ -308,6 +328,16 @@
    "field": "final.n_detected_no_mirror_possible"
   },
   "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m17.at_mask_edge": {
+  "value": 16,
+  "text": "16",
+  "unit": "patches",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.n_at_mask_edge"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
  },
  "m17.dropped": {
   "value": 136,
@@ -389,6 +419,26 @@
   },
   "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
  },
+ "shadow.flagged": {
+  "value": 0,
+  "text": "0",
+  "unit": "targets",
+  "source": {
+   "file": "outputs/M1.5/ls_*_shadow.tif",
+   "field": "at the points of data/field/design/targets_M1.9.geojson: targets with shadow_share >= 0.5 in any season-year"
+  },
+  "sha256": "58ffb4845ae0146ba6c5347984b2866546d4f28e61729c0d996417a6de93a4c9"
+ },
+ "shadow.years": {
+  "value": 27,
+  "text": "27",
+  "unit": "season-years",
+  "source": {
+   "file": "outputs/M1.5/ls_*_shadow.tif",
+   "field": "number of layers"
+  },
+  "sha256": "58ffb4845ae0146ba6c5347984b2866546d4f28e61729c0d996417a6de93a4c9"
+ },
  "stats.level": {
   "value": 95,
   "text": "95",
@@ -397,7 +447,7 @@
    "adr": "0038",
    "quote": "with Wilson 95 % limits"
   },
-  "sha256": "931756bb688272efb1ec1d7e7e6f05a97e8d0cdb131a30a72247e29fccfd4e25"
+  "sha256": "93ed121c679c4193fead54909ebd7f71a5ecbf0fe23abd3e72672f6f791ba246"
  },
  "unconfirmed.n": {
   "value": 7,
@@ -427,7 +477,7 @@
    "adr": "0039",
    "quote": "11 or 12 units in each control stratum"
   },
-  "sha256": "ad451268a99c7f8888d479c8eaaab6c97352aefa7862f3a697ffd3622294a31e"
+  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
  },
  "visit.ctl_lo": {
   "value": 11,
@@ -437,7 +487,7 @@
    "adr": "0039",
    "quote": "11 or 12 units in each control stratum"
   },
-  "sha256": "ad451268a99c7f8888d479c8eaaab6c97352aefa7862f3a697ffd3622294a31e"
+  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
  },
  "visit.kept": {
   "value": 10,
@@ -447,7 +497,7 @@
    "adr": "0039",
    "quote": "about 10 kept patches"
   },
-  "sha256": "ad451268a99c7f8888d479c8eaaab6c97352aefa7862f3a697ffd3622294a31e"
+  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
  },
  "visit.units": {
   "value": 43,
@@ -455,9 +505,9 @@
   "unit": "units",
   "source": {
    "adr": "0039",
-   "quote": "after about 43 units"
+   "quote": "the realised sample is schedule positions 1-43"
   },
-  "sha256": "ad451268a99c7f8888d479c8eaaab6c97352aefa7862f3a697ffd3622294a31e"
+  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
  },
  "visit.upper_ha_hi": {
   "value": 1800,
@@ -487,6 +537,6 @@
    "adr": "0034",
    "quote": "The draw holds 3 weak kept patches"
   },
-  "sha256": "d4d2b7d28a2e7dfffa1cc23016a1a39c646f175ae7d565e6e36510340c9881dd"
+  "sha256": "1606d3f316e3fcd0861cb82a926f6b4d24587972f83ef348acbd8be45425030f"
  }
 }
