@@ -4,7 +4,7 @@
 
 [Live 3D viewer](https://sahanaka.github.io/canopy-tracker/). 3D is for viewing, never for measuring. The viewer opens at 1<!--n:viewer.exaggeration-->× vertical exaggeration. Every number on this page comes from the 2D analysis, not from a 3D view.
 
-**Field observers: do not open the viewer before your visits.** The same goes for the decision records (ADRs) 0024, 0025, 0026, 0027, 0028, 0029, 0031, 0032, 0034 and 0035, the plans `docs/plans/M1.6.md`, `M1.7.md`, `M1.8.md` and `M1.9.md`, and `data/field/design/design.json`. They show or describe what you are there to judge. What you need for the visits is in [`field/form.md`](field/form.md).
+**Field observers: do not open the viewer before your visits.** The same goes for the decision records (ADRs) 0024, 0025, 0026, 0027, 0028, 0029, 0031, 0032, 0034 and 0035, the plans `docs/plans/M1.6.md`, `M1.7.md`, `M1.8.md`, `M1.9.md` and `M1.11.md`, and `data/field/design/design.json`. They show or describe what you are there to judge. What you need for the visits is in [`field/form.md`](field/form.md).
 
 ## What the map is
 
@@ -51,9 +51,9 @@ The heading says "agreement" and not "accuracy" because of how the sample was bu
 What the results will say:
 
 - the share of patches confirmed at their target cell;
-- the share of non-detected forest found opened (inside the access zone).
+- the share of non-detected forest found severely opened (inside the access zone).
 
-Each share will come with its 95<!--n:stats.level--> % limits, and with the range it could take if the missing answers had gone either way. Partial openings are reported apart and are not counted as misses. The terrain-shadow flag marks 0<!--n:shadow.flagged--> of the 94<!--n:design.units--> sampled targets in any of 27<!--n:shadow.years--> season-years. So results with and without it are the same for the whole sample. This says nothing about lighting.
+Each share will come with its 95<!--n:stats.level--> % limits, and with the range it could take if the missing answers had gone either way. A partial opening counts as not confirmed in these shares, because the map only looks for severe falls. Partial openings are also listed separately. The terrain-shadow flag marks 0<!--n:shadow.flagged--> of the 94<!--n:design.units--> sampled targets in any of 27<!--n:shadow.years--> season-years. So results with and without it are the same for the whole sample. This says nothing about lighting.
 
 What they cannot say: how accurate the map is over the whole area, or how much it missed. **This sample cannot show that little was missed.** Even if none of all 50<!--n:design.controls--> control cells turns out to be opened, the upper 95<!--n:stats.level--> % limit of opened, non-detected forest is about 916<!--n:design.upper_ha--> ha. That is 8.7<!--n:design.upper_ratio--> times all the mapped change (104.8<!--n:design.mapped_ha--> ha). After the first 43<!--n:visit.units--> units, if every visited control gives a usable answer, that limit is about 1,700<!--n:visit.upper_ha_lo--> to 1,800<!--n:visit.upper_ha_hi--> ha. Missing answers make it larger.
 

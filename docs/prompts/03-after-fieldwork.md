@@ -26,7 +26,7 @@ My field visits are finished. The exports are in data/field/.
 1. Validate them with highland.io.load_field_points(); report any schema
    errors without editing my files.
 2. Count points by class. opened = unsure is left out of the comparison with the
-   map, class = unsure out of class training (ADR 0008 D4b); report both as
+   map, class = unsure out of class training (ADR 0008 D4b, as ADR 0039, proposed, narrows it); report both as
    separate counts.
 3. Run the comparison once:
    python -m highland.field_run compare --visits-finished

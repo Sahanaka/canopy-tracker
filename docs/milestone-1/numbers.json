@@ -447,7 +447,7 @@
    "adr": "0038",
    "quote": "with Wilson 95 % limits"
   },
-  "sha256": "93ed121c679c4193fead54909ebd7f71a5ecbf0fe23abd3e72672f6f791ba246"
+  "sha256": "c00b463273dcb609f62cefcd9235f71f0835715fc34e75bca96e8a18a8ab2f36"
  },
  "unconfirmed.n": {
   "value": 7,
@@ -477,7 +477,7 @@
    "adr": "0039",
    "quote": "11 or 12 units in each control stratum"
   },
-  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
+  "sha256": "db1a1829a7f8f4bf36c39c146d69e255a3f6bd739605db243c9dc4e147cb6175"
  },
  "visit.ctl_lo": {
   "value": 11,
@@ -487,7 +487,7 @@
    "adr": "0039",
    "quote": "11 or 12 units in each control stratum"
   },
-  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
+  "sha256": "db1a1829a7f8f4bf36c39c146d69e255a3f6bd739605db243c9dc4e147cb6175"
  },
  "visit.kept": {
   "value": 10,
@@ -497,7 +497,7 @@
    "adr": "0039",
    "quote": "about 10 kept patches"
   },
-  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
+  "sha256": "db1a1829a7f8f4bf36c39c146d69e255a3f6bd739605db243c9dc4e147cb6175"
  },
  "visit.units": {
   "value": 43,
@@ -507,7 +507,7 @@
    "adr": "0039",
    "quote": "the realised sample is schedule positions 1-43"
   },
-  "sha256": "98a995f0ada09863389e66105b1c093155e24c53632cf376cf0fc7482d069e68"
+  "sha256": "db1a1829a7f8f4bf36c39c146d69e255a3f6bd739605db243c9dc4e147cb6175"
  },
  "visit.upper_ha_hi": {
   "value": 1800,

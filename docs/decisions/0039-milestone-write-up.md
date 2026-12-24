@@ -21,6 +21,8 @@ hold no number a reader cannot trace.
    - Units beyond position 43 are in no estimate. Visits there are listed separately and counted.
    - **This changes how ADR 0034 and ADR 0038 end the sample** (there: at the last unit attempted), pending the
      owner's acceptance. Their accepted text is unchanged; each carries a proposed amendment.
+   - n per stratum is its number of units in positions 1-43, answered or not, and π = n/N. This replaces the π column
+     of ADR 0034, which is for all 94 units; the kept patches are then a sample, not a census.
    - The code holds the stop in one constant, `highland.field.PLANNED_STOP`.
 
    By proportion (43 of 94) the 43 units are expected to hold about 10 kept patches, and 11 or 12 units in each control
@@ -47,15 +49,18 @@ hold no number a reader cannot trace.
    `python -m highland.milestone check` recomputes the file entries where `outputs/` exists; CI checks the page against
    `numbers.json` and the ADR quotes and recomputes the field design entries, which need no outputs. Identifiers (ADR, sensor and task numbers, DOIs) and the quoted licence notices
    carry no marker.
-7. **Blinding.** Until the visits are finished the page, `numbers.json` and the figures hold no unit, patch or control
+7. **`unsure` answers.** This narrows ADR 0008 D4b: a point with `class = unsure` but a clear `opened` answer counts in
+   the comparison, because cleared ground is often hard to classify and dropping it would hide real openings. It
+   stays out of class training. `opened = unsure` gives no share. The code already works this way (ADR 0038).
+8. **Blinding.** Until the visits are finished the page, `numbers.json` and the figures hold no unit, patch or control
    id, no coordinate, no map, and no size or area tied to a label year (ADR 0034).
 
 ## Consequences
 
 - Stopping after 43 units roughly halves the field days and widens the control limits.
 - **Fewer than 10 kept patches checked** ("checked" means the unit has a counting point): the proposed default is not
-  to extend. The shortfall is reported and M1.10's criterion stays unmet. Someone other than the observer reports
-  only whether the total reached 10. Considered instead: a fixed new end position, decided now and triggered only by
+  to extend. The shortfall is reported and M1.10's criterion stays unmet. Nobody counts them before the
+  comparison; its table gives the number. No visit is added to the sample afterwards. Considered instead: a fixed new end position, decided now and triggered only by
   the number of answers, never by what they say; it is not proposed.
 - The private-land points are never committed, so a stranger may not reproduce the field table exactly.
 - Outputs that are rebuilt with other values make `check` fail until `numbers.json` and the page are updated.
