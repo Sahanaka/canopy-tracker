@@ -1,5 +1,7 @@
 """M1.11 write-up: number markers and the blinding check (synthetic text, no network)."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -69,7 +71,7 @@ def test_blinding_leaves_ordinary_numbers() -> None:
 def test_unmarked_numbers() -> None:
     md = (
         "3D view of 22<!--n:a.kept--> patches, 5 more (ADRs 0024, 0025 and 0028; Landsat 5, 7 "
-        "and 8; [x](docs/0001.md), `python 3`).\n## Credits\n2014-2018"
+        "and 8; [x](docs/0001.md), `python 3`).\n1. step\n## Credits\n2014-2018"
     )
     assert M.unmarked_numbers(md) == ["5"]
 
@@ -81,3 +83,65 @@ def test_compare_numbers() -> None:
     assert problems == [] and len(notes) == 1
     problems, _ = M.compare_numbers(old, {"a": old["a"] | {"text": "2"}, "b": old["a"]})
     assert problems == ["a: numbers.json '1', now '2'", "b: not in numbers.json"]
+
+
+ROOT = M.ROOT
+PAGE = (ROOT / M.DOCUMENT).read_text(encoding="utf-8")
+RAW = (ROOT / M.NUMBERS).read_text(encoding="utf-8")
+RESULTS = ROOT / M.FIGURE_DIR / "field_results.json"
+
+
+def test_committed_page_matches_numbers_and_adrs() -> None:
+    numbers = json.loads(RAW)
+    assert M.check_document(PAGE, numbers) == []
+    assert M.unmarked_numbers(PAGE) == []
+    assert set(M.MARKER.findall(PAGE)) == set(numbers)
+
+
+def test_draft_is_blind_and_reports_no_field_result() -> None:
+    if RESULTS.exists():
+        pytest.skip("field results are committed (Stage B)")
+    assert M.blinding_problems(PAGE) == []
+    assert M.blinding_problems(RAW) == []
+    adr = M.adr_path(ROOT / M.DECISIONS, "0039")
+    assert M.blinding_problems(adr.read_text(encoding="utf-8")) == []
+    assert "**Draft: not yet checked in the field.**" in PAGE
+    section = PAGE.split("## Agreement with field points")[1].split("\n## ")[0]
+    plain = " ".join(M.MARKER.sub("", section).split())
+    assert (
+        "Not available yet. No field visit has been made, so this page gives no accuracy figure."
+        in plain
+    )
+    assert "tested on synthetic points only" in plain
+    percents = re.findall(r"([\d.]+) ?(?:%|per ?cent)", plain)
+    assert set(percents) == {"95"}  # the level of the limits, not a result
+    for banned in ("overall accuracy", "omission", "producer"):
+        assert banned not in PAGE.lower()
+
+
+def test_quoted_notices_equal_the_viewer_manifest() -> None:
+    about = json.loads((ROOT / "viewer/data/manifest.json").read_text(encoding="utf-8"))["about"]
+    for notice in about[:3]:
+        assert f"- {notice}\n" in PAGE
+
+
+def test_figures_are_within_the_size_limits() -> None:
+    sizes = [p.stat().st_size for p in (ROOT / M.FIGURE_DIR).glob("*.png")]
+    assert len(sizes) == 2
+    assert max(sizes) <= M.FIGURE_MAX_BYTES and sum(sizes) <= M.FIGURES_MAX_BYTES
+
+
+@pytest.mark.parametrize("name", [M.DOCUMENT.as_posix(), "README.md", "viewer/README.md"])
+def test_relative_links_resolve(name: str) -> None:
+    page = ROOT / name
+    links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page.read_text(encoding="utf-8"))
+    local = [link for link in links if "://" not in link]
+    assert [link for link in local if not (page.parent / link).exists()] == []
+
+
+def test_committed_numbers_match_the_outputs() -> None:
+    needed = ["outputs/M1.6/run_summary.json", "outputs/M1.7/run_summary.json"]
+    if not all((ROOT / n).exists() for n in needed):
+        pytest.skip("outputs/ absent")
+    problems, _ = M.compare_numbers(json.loads(RAW), M.collect_numbers(ROOT))
+    assert problems == []

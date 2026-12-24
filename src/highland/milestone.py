@@ -54,7 +54,6 @@ FILE_NUMBERS: dict[str, tuple[str, str, str, str]] = {
     "design.upper_ha": (DESIGN, "precision.upper_ha_if_none_opened", "{:,.0f}", "ha"),
     "design.upper_ratio": (DESIGN, "precision.ratio", "{:.1f}", "times"),
     "design.mapped_ha": (DESIGN, "precision.mapped_ha", "{:.1f}", "ha"),
-    "design.kept_n": (DESIGN, "strata.S1.n", "{:,}", "units"),
 }
 
 # key: (ADR number, printed text, unit, quoted text of that ADR)
@@ -176,8 +175,9 @@ def _lookup(data: Any, dotted: str) -> Any:
 
 
 def _entry(value: Any, fmt: str, unit: str, source: dict[str, str], sha: str) -> dict[str, Any]:
+    # three decimals keep the file free of long digit strings; the printed text uses the full value
     return {
-        "value": value,
+        "value": round(value, 3) if isinstance(value, float) else value,
         "text": fmt.format(value),
         "unit": unit,
         "source": source,
@@ -291,6 +291,7 @@ def check_document(md: str, numbers: dict, decisions: Path = ROOT / DECISIONS) -
 _NAMES = (
     r"<!--.*?-->",
     r"```.*?```",
+    r"(?m:^\s*\d+\. )",
     r"`[^`]*`",
     r"\]\([^)]*\)",
     r"https?://\S+",
@@ -337,6 +338,7 @@ def plot_figures(root: Path, dest: Path) -> list[Path]:
     false_discovery.png: estimated false-discovery rate (%) against the threshold k.
     """
     from matplotlib.figure import Figure
+    from matplotlib.ticker import MaxNLocator
 
     def rows(name: str) -> list[dict[str, str]]:
         with (root / name).open(encoding="utf-8", newline="") as f:
@@ -365,11 +367,12 @@ def plot_figures(root: Path, dest: Path) -> list[Path]:
     ax.set_xlabel("season-year (December to November)")
     ax.set_ylabel("clear observations per cell (count)")
     ax.set_xticks(year[::2])
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.tick_params(axis="x", labelrotation=45)
     ax.legend(frameon=False, loc="upper left")
     fig.savefig(paths[0])
 
-    curve = rows("outputs/M1.6/threshold_curve.csv")
+    curve = [r for r in rows("outputs/M1.6/threshold_curve.csv") if r["fdr"]]  # "" if no drops
     final = json.loads((root / M16).read_text(encoding="utf-8"))["final"]
     k = [float(r["k"]) for r in curve]
     fdr = [100 * float(r["fdr"]) for r in curve]
