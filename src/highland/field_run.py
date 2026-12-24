@@ -535,8 +535,13 @@ def compare_stage(out: Path, root: Path, visits_finished: bool = False) -> dict[
         design["last_drop_year"],
         visits,
     )
-    report, table = F.compare_report(*args, dict(zip(targets.target_id, caveats, strict=True)))
-    results = F.compare_results(*args) | {"inputs_sha256": _input_hashes(root, files)}
+    report, table = F.compare_report(
+        *args,
+        dict(zip(targets.target_id, caveats, strict=True)),
+        planned_stop=F.PLANNED_STOP,
+    )
+    results = F.compare_results(*args, planned_stop=F.PLANNED_STOP)
+    results |= {"inputs_sha256": _input_hashes(root, files)}
     out.mkdir(parents=True, exist_ok=True)
     day = points.observed_at.max().tz_convert("Asia/Colombo").date()
     path = out / f"field_check_{day}.md"
@@ -570,6 +575,8 @@ All files here are git-ignored. The committed sample is in `data/field/design/`.
 | `sheet/index.html` | printable sheet (print to PDF, A4) |
 | `field_check_<date>.md`, `confusion.csv` | after all visits (`compare --visits-finished`) |
 | `field_results.json` | the same comparison, aggregates only |
+
+Visit the units in schedule order and stop after number {stop} (ADR 0039, proposed).
 
 OSM answered by {endpoint}.
 Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie inside it.
@@ -614,6 +621,7 @@ def readme_stage(out: Path) -> dict[str, Any]:
             n_units=sum(v["n"] for v in design["strata"].values()),
             seed=design["seed"],
             x=design["access_x_m"],
+            stop=F.PLANNED_STOP,
             share=design["share_forest_start_cells_within_x"],
             rows=rows,
             dem=f"{DEM_NOTICE} {DEM_LIABILITY}",
