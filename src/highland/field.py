@@ -1287,6 +1287,111 @@ def _s3a_nearby_line(verdicts: pd.DataFrame) -> str:
     )
 
 
+def sensitivity_counts(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str],
+    frame_n: Mapping[str, int],
+    first_drop_year: int,
+    last_drop_year: int,
+    visits: pd.DataFrame | None = None,
+) -> list[tuple[str, dict[str, tuple[int, int]]]]:
+    """Return (rule, {stratum: (confirmed, evaluable) units}) per sensitivity rule (ADR 0038)."""
+    without = tuple(t for t in SEVERE_TYPES if t != "infrastructure")
+    # label, match rule, DRMS floor (m), hand-placed included, year slack, severe types
+    variants = [("primary", "target", None, False, YEAR_SLACK, SEVERE_TYPES)]
+    variants.append(
+        ("accuracy-margin rule, reported", "accuracy", None, False, YEAR_SLACK, SEVERE_TYPES)
+    )
+    variants += [
+        (f"accuracy-margin rule, at least {d} m", "accuracy", d, False, YEAR_SLACK, SEVERE_TYPES)
+        for d in CANOPY_DRMS_M
+    ]
+    variants.append(("hand-placed included", "target", None, True, YEAR_SLACK, SEVERE_TYPES))
+    variants.append(
+        ("period starts 2 years early", "target", None, False, YEAR_SLACK + 1, SEVERE_TYPES)
+    )
+    variants.append(
+        ("confirmed excluding infrastructure", "target", None, False, YEAR_SLACK, without)
+    )
+    out = []
+    for name, rule, drms, manual, slack, severe in variants:
+        m = match_points(points, targets, units, known_ids, rule, drms)
+        v = unit_verdicts(
+            m, points, targets, first_drop_year, last_drop_year, visits, manual, slack, severe
+        )
+        e = stratum_estimates(v, frame_n).loc[list(STRATA)]
+        cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
+        out.append((name, {k: (int(c), int(n)) for k, c, n in cells}))
+    return out
+
+
+def _plain(value: Any) -> Any:
+    """Return the value with numpy scalars made plain and NaN made None, for JSON."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
+
+
+def compare_results(
+    points: gpd.GeoDataFrame,
+    targets: pd.DataFrame,
+    units: gpd.GeoDataFrame,
+    known_ids: Sequence[str],
+    frame_n: Mapping[str, int],
+    first_drop_year: int,
+    last_drop_year: int,
+    visits: pd.DataFrame | None = None,
+) -> dict[str, Any]:
+    """Return the aggregates of `compare_report` unrounded: unit counts and shares (0-1).
+
+    No unit, patch or point id and no coordinate is in the result. A missing value is None.
+    """
+    years_span = (first_drop_year, last_drop_year)
+    matches = match_points(points, targets, units, known_ids)
+    verdicts = unit_verdicts(matches, points, targets, *years_span, visits)
+    est = stratum_estimates(verdicts, frame_n)
+    years = year_agreement(verdicts)
+    seen = verdicts[(verdicts.stratum == "S3a") & verdicts.point_id.notna()]
+    blind = points.observer_blind.astype(object).fillna("not_recorded").value_counts()
+    return _plain(
+        {
+            "n_points": len(points),
+            "n_private_points": int(points.private.sum()),
+            "n_units": len(targets),
+            "n_units_reached": int((verdicts.verdict != "not_reached").sum()),
+            "observer_blind_points": blind.to_dict(),
+            "table": confusion_table(verdicts).to_dict(orient="index"),
+            "estimates": est.to_dict(orient="index"),
+            "zone_opened": zone_opened(est),
+            "s3a_nearby": {"with_opening": int(seen.nearby.sum()), "with_point": len(seen)},
+            "years": {
+                "n": len(years),
+                "strict": int(years.strict.sum()),
+                "lenient": int(years.lenient.sum()),
+                "field_minus_label": years["diff"].value_counts().sort_index().to_dict(),
+            },
+            "sensitivity": [
+                {"rule": name}
+                | {k: {"confirmed": c, "evaluable": n} for k, (c, n) in counts.items()}
+                for name, counts in sensitivity_counts(
+                    points, targets, units, known_ids, frame_n, *years_span, visits
+                )
+            ],
+            "rejections": rejections(matches, points, targets, *years_span).to_dict(
+                orient="records"
+            ),
+        }
+    )
+
+
 def compare_report(
     points: gpd.GeoDataFrame,
     targets: pd.DataFrame,
@@ -1382,36 +1487,12 @@ def compare_report(
         cross = pd.crosstab(classed["class"], classed.verdict)
         out += ["", "## Verdict by field class", "", _md(cross)]
     out += ["", "## Sensitivity (confirmed / evaluable units)", ""]
-    # label, match rule, DRMS floor (m), hand-placed included, year slack
-    variants = [("primary", "target", None, False, YEAR_SLACK)]
-    variants.append(("accuracy-margin rule, reported", "accuracy", None, False, YEAR_SLACK))
-    variants += [
-        (f"accuracy-margin rule, at least {d} m", "accuracy", d, False, YEAR_SLACK)
-        for d in CANOPY_DRMS_M
+    rows = [
+        {"rule": name} | {k: f"{c}/{n}" for k, (c, n) in counts.items()}
+        for name, counts in sensitivity_counts(
+            points, targets, units, known_ids, frame_n, *years_span, visits
+        )
     ]
-    variants.append(("hand-placed included", "target", None, True, YEAR_SLACK))
-    variants.append(("period starts 2 years early", "target", None, False, YEAR_SLACK + 1))
-    rows = []
-    for name, rule, drms, manual, slack in variants:
-        m = match_points(points, targets, units, known_ids, rule, drms)
-        v = unit_verdicts(m, points, targets, *years_span, visits, manual, slack)
-        e = stratum_estimates(v, frame_n).loc[list(STRATA)]
-        cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
-        rows.append({"rule": name} | {k: f"{int(c)}/{int(n)}" for k, c, n in cells})
-    v = unit_verdicts(
-        matches,
-        points,
-        targets,
-        *years_span,
-        visits,
-        severe=tuple(t for t in SEVERE_TYPES if t != "infrastructure"),
-    )
-    e = stratum_estimates(v, frame_n).loc[list(STRATA)]
-    cells = zip(e.index, e.confirmed, e.n_eval, strict=True)
-    rows.append(
-        {"rule": "confirmed excluding infrastructure"}
-        | {k: f"{int(c)}/{int(n)}" for k, c, n in cells}
-    )
     out += [_md(pd.DataFrame(rows), index=False), "", "## Rejected points", ""]
     rejected = rejections(matches, points, targets, *years_span)
     out.append(_md(rejected, index=False) if len(rejected) else "No point was rejected.")

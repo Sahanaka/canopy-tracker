@@ -478,12 +478,41 @@ def committed_targets(design_dir: Path, design: dict[str, Any]) -> pd.DataFrame:
     )
 
 
-def compare_stage(out: Path, root: Path) -> dict[str, Any]:
-    """Write field_check_<date>.md and confusion.csv from data/field/ and the committed sample."""
+def _input_hashes(root: Path, files: Sequence[Path]) -> dict[str, Any]:
+    """Return the sha256 of the comparison inputs; private files only as one combined hash."""
+    field_dir = root / "data" / "field"
+    private = [f for f in files if f.parent.name == "private"]
+    design_dir = field_dir / "design"
+    others = [design_dir / "design.json", design_dir / "targets_M1.9.geojson"]
+    others += sorted(design_dir.glob("visits_*.geojson"))[-1:]
+    others.append(root / "outputs" / "M1.7" / "patches.csv")
+    combined = hashlib.sha256("".join(sorted(_sha(f) for f in private)).encode()).hexdigest()
+    return {
+        "files": {
+            f.relative_to(root).as_posix(): _sha(f) for f in [*files, *others] if f not in private
+        },
+        "private_files": len(private),
+        "private_sha256": combined if private else None,
+    }
+
+
+def compare_stage(out: Path, root: Path, visits_finished: bool = False) -> dict[str, Any]:
+    """Write field_check_<date>.md, confusion.csv and field_results.json (counts, shares 0-1).
+
+    Refuses unless `visits_finished`: the report ties units to patches, which unblinds whoever
+    reads it (ADR 0039).
+    """
     from highland.io import load_field_points
 
+    if not visits_finished:
+        log.error(
+            "compare not run: it unblinds the observer. Run it once, after all visits, with "
+            "--visits-finished (ADR 0039)."
+        )
+        return {"status": "visits_not_finished"}
     try:
-        points = load_field_points(_field_files(root / "data" / "field"))
+        files = _field_files(root / "data" / "field")
+        points = load_field_points(files)
     except FileNotFoundError:
         log.warning("no field files in %s yet (see docs/field/form.md)", root / "data" / "field")
         return {"status": "no_field_files"}
@@ -496,7 +525,7 @@ def compare_stage(out: Path, root: Path) -> dict[str, Any]:
     visits = gpd.read_file(exports[-1]) if exports else None
     patches = pd.read_csv(root / "outputs" / "M1.7" / "patches.csv")
     caveats = F.unit_caveats(patches, targets.real_id)
-    report, table = F.compare_report(
+    args = (
         points,
         targets,
         sample_polygons(root, targets),
@@ -505,13 +534,15 @@ def compare_stage(out: Path, root: Path) -> dict[str, Any]:
         design["first_drop_year"],
         design["last_drop_year"],
         visits,
-        dict(zip(targets.target_id, caveats, strict=True)),
     )
+    report, table = F.compare_report(*args, dict(zip(targets.target_id, caveats, strict=True)))
+    results = F.compare_results(*args) | {"inputs_sha256": _input_hashes(root, files)}
     out.mkdir(parents=True, exist_ok=True)
     day = points.observed_at.max().tz_convert("Asia/Colombo").date()
     path = out / f"field_check_{day}.md"
     path.write_text(report, encoding="utf-8")
     table.to_csv(out / "confusion.csv")
+    _write_json(out / "field_results.json", results)
     return {"status": "ok", "report": str(path), "n_points": len(points)}
 
 
@@ -537,7 +568,8 @@ All files here are git-ignored. The committed sample is in `data/field/design/`.
 | `qfield/highland_field.gpkg` | QField layers, empty observation layers and default forms |
 | `qfield/basemap_s2_2026_SWM.tif` | display basemap: S2 SWM 2026 true colour with hillshade |
 | `sheet/index.html` | printable sheet (print to PDF, A4) |
-| `field_check_<date>.md`, `confusion.csv` | after the trip (stage `compare`) |
+| `field_check_<date>.md`, `confusion.csv` | after all visits (`compare --visits-finished`) |
+| `field_results.json` | the same comparison, aggregates only |
 
 OSM answered by {endpoint}.
 Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie inside it.
@@ -603,6 +635,7 @@ def run(
     force: bool = False,
     refresh_osm: bool = False,
     resample: bool = False,
+    visits_finished: bool = False,
 ) -> dict[str, Any]:
     """Run the listed stages into root/outputs/M1.9; return {stage: result}."""
     out = root / "outputs" / "M1.9"
@@ -672,7 +705,7 @@ def run(
     if "readme" in stages:
         res["readme"] = readme_stage(out)
     if "compare" in stages:
-        res["compare"] = compare_stage(out, root)
+        res["compare"] = compare_stage(out, root, visits_finished)
     return res
 
 
@@ -684,14 +717,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="recompute (keeps the OSM snapshot)")
     ap.add_argument("--refresh-osm", action="store_true", help="download a new OSM snapshot")
     ap.add_argument("--resample", action="store_true", help="allow the committed sample to change")
+    ap.add_argument(
+        "--visits-finished",
+        action="store_true",
+        help="required by compare: all field visits are over (its report unblinds the reader)",
+    )
     args = ap.parse_args(argv)
     stages = args.stages or list(STAGES)
     unknown = set(stages) - {*STAGES, "compare"}
     if unknown:
         ap.error(f"unknown stage(s): {', '.join(sorted(unknown))}")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
-    res = run(Path(args.root), stages, args.force, args.refresh_osm, args.resample)
-    return 1 if res.get("compare", {}).get("status") == "no_field_files" else 0
+    res = run(
+        Path(args.root),
+        stages,
+        args.force,
+        args.refresh_osm,
+        args.resample,
+        args.visits_finished,
+    )
+    return 0 if res.get("compare", {}).get("status", "ok") == "ok" else 1
 
 
 if __name__ == "__main__":
