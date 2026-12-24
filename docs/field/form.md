@@ -93,7 +93,7 @@ outlines, `roads_osm`, `aoi`, and the empty `observations` and `observations_pri
 (`outputs/M1.9/sheet/index.html`). Units have neutral ids (`U01`...). The sheet and phone do not say what the map shows
 there, on purpose: **do not look it up before or during the trip.**
 
-- Take units in the order of the visit schedule and **stop after number 43** (ADR 0039, proposed). The sheet and the
+- Take units in the order of the visit schedule and **stop after number 43** (ADR 0039). The sheet and the
   phone list more units; leave those after number 43 alone.
 - Set `visit_status` on the `targets` layer for **every unit up to number 43** (`visited`, `no_access`, `unsafe`,
   `not_attempted`). A unit you cannot reach counts as a missing answer: do not replace it.

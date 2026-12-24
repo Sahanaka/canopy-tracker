@@ -1,6 +1,6 @@
 # 0039 — Milestone 1 write-up: stopping point, comparison time, figures and number tracing
 
-- **Status:** proposed (the owner approved D1a to D4a of docs/plans/M1.11.md on 2026-12-24)
+- **Status:** accepted by the owner on 2026-12-24, with the amendments to ADRs 0008, 0034 and 0038
 - **Date:** 2026-12-24
 - **Task:** M1.11
 
@@ -19,8 +19,8 @@ hold no number a reader cannot trace.
      `unsafe`, `not_attempted`, `no_usable_point`). It is never replaced and does not move the stop.
    - If the visits end before position 43, the untouched remainder is non-response too.
    - Units beyond position 43 are in no estimate. Visits there are listed separately and counted.
-   - **This changes how ADR 0034 and ADR 0038 end the sample** (there: at the last unit attempted), pending the
-     owner's acceptance. Their accepted text is unchanged; each carries a proposed amendment.
+   - **This changes how ADR 0034 and ADR 0038 end the sample** (there: at the last unit attempted). Their
+     original text is unchanged; each carries an amendment.
    - n per stratum is its number of units in positions 1-43, answered or not, and π = n/N. This replaces the π column
      of ADR 0034, which is for all 94 units; the kept patches are then a sample, not a census.
    - The code holds the stop in one constant, `highland.field.PLANNED_STOP`.
@@ -58,9 +58,9 @@ hold no number a reader cannot trace.
 ## Consequences
 
 - Stopping after 43 units roughly halves the field days and widens the control limits.
-- **Fewer than 10 kept patches checked** ("checked" means the unit has a counting point): the proposed default is not
+- **Fewer than 10 kept patches checked** ("checked" means the unit has a counting point): the rule is not
   to extend. The shortfall is reported and M1.10's criterion stays unmet. Nobody counts them before the
   comparison; its table gives the number. No visit is added to the sample afterwards. Considered instead: a fixed new end position, decided now and triggered only by
-  the number of answers, never by what they say; it is not proposed.
+  the number of answers, never by what they say; rejected.
 - The private-land points are never committed, so a stranger may not reproduce the field table exactly.
 - Outputs that are rebuilt with other values make `check` fail until `numbers.json` and the page are updated.

@@ -63,7 +63,7 @@ no default. ADR 0036 proposes
 answers to the open items listed above (GPS rule, hand-placed points, clock tolerance, homogeneous area and
 "dominant"), and ADR 0038 how `opened` and `opened_years_ago` map to the analysis period.
 
-## Amendment (proposed, 2026-12-24, M1.11)
+## Amendment (accepted by the owner on 2026-12-24, M1.11)
 
-The accepted text above is unchanged. ADR 0039 (proposed) narrows D4b: `class = unsure` with a clear `opened` answer
+The accepted text above is unchanged. ADR 0039 narrows D4b: `class = unsure` with a clear `opened` answer
 counts in the field comparison and stays out of class training.
