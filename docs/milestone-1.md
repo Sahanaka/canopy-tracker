@@ -44,7 +44,7 @@ How it works, in short:
 
 Not available yet. No field visit has been made, so this page gives no accuracy figure. The sample is drawn (94<!--n:design.units--> units, ADR 0034) and the comparison is written and tested on synthetic points only ([ADR 0038](decisions/0038-field-verdicts-and-estimation.md)).
 
-A unit is one mapped patch, one smaller group, or one cell where nothing was detected (a control). The visits follow a fixed random order and stop after the first 43<!--n:visit.units--> units ([ADR 0039](decisions/0039-milestone-write-up.md), proposed). A unit that cannot be reached counts as a missing answer and is not replaced. By proportion that should include about 10<!--n:visit.kept--> kept patches and 11<!--n:visit.ctl_lo--> or 12<!--n:visit.ctl_hi--> units in each of the two control groups. The comparison is run once, after the visits are finished.
+A unit is one mapped patch, one smaller group, or one cell where nothing was detected (a control). The visits follow a fixed random order and stop after the first 43<!--n:visit.units--> units ([ADR 0039](decisions/0039-milestone-write-up.md)). A unit that cannot be reached counts as a missing answer and is not replaced. By proportion that should include about 10<!--n:visit.kept--> kept patches and 11<!--n:visit.ctl_lo--> or 12<!--n:visit.ctl_hi--> units in each of the two control groups. The comparison is run once, after the visits are finished.
 
 The heading says "agreement" and not "accuracy" because of how the sample was built. Some groups are sampled far more heavily than others, patches are judged at one chosen spot, and controls and small groups are drawn only inside an access zone around mapped roads and paths.
 

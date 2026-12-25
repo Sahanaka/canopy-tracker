@@ -46,12 +46,12 @@ year.
 - M1.11 reports descriptive agreement and within-zone estimates with intervals, and says why.
 - Old openings (2005–2011) may be regrown or replanted and end up `unsure`.
 
-## Amendment (proposed, 2026-12-24, M1.11)
+## Amendment (accepted by the owner on 2026-12-24, M1.11)
 
-The accepted text above is unchanged. ADR 0039 (proposed) would end the realised sample differently: it is schedule
+The accepted text above is unchanged. ADR 0039 ends the realised sample differently: it is schedule
 positions 1-43, fixed before the first visit, not the units up to the last one attempted. A unit in those positions
 without a counting point is non-response, also at the end of the list, and is never replaced. Units beyond position
-43 are `not_reached` and in no estimate, even if visited. This takes effect only if the owner accepts ADR 0039.
+43 are `not_reached` and in no estimate, even if visited.
 
 It also states what this ADR implies and ADR 0008 D4b does not: a point with `class = unsure` but a clear `opened`
 answer counts in the comparison and stays out of class training. `opened = unsure` gives no share.

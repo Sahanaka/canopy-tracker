@@ -66,7 +66,7 @@ STRATUM_LABELS: dict[str, str] = {
 SAMPLE_SIZES: dict[str, int | None] = {"S1": None, "S2": 22, "S3a": 25, "S3b": 25}
 SEED = 20261222
 # The realised sample is schedule positions 1 to PLANNED_STOP, fixed before the first visit
-# (ADR 0039, proposed).
+# (ADR 0039).
 PLANNED_STOP = 43
 AOI_INSET_M = 15.0  # control centres lie at least half a cell inside the AOI (ADR 0034)
 TEA_NOTE_IDS: tuple[str, ...] = ("2024-r243c313",)  # ADR 0029: one-year dip, may be tea pruning

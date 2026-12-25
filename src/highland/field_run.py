@@ -576,7 +576,7 @@ All files here are git-ignored. The committed sample is in `data/field/design/`.
 | `field_check_<date>.md`, `confusion.csv` | after all visits (`compare --visits-finished`) |
 | `field_results.json` | the same comparison, aggregates only |
 
-Visit the units in schedule order and stop after number {stop} (ADR 0039, proposed).
+Visit the units in schedule order and stop after number {stop} (ADR 0039).
 
 OSM answered by {endpoint}.
 Access cut-off: {x} m (straight line); {share:.1%} of forest-start cells lie inside it.
