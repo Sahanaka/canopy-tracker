@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Highland Canopy: severe NBR drops (stand-replacing or burn-type), Bandarawela–Haputale</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">Highland Canopy: severe NBR drops (stand-replacing or burn-type), Bandarawela–Haputale</h1>
+    <button type="button" id="panel-toggle" aria-controls="panel" aria-expanded="true">Panel</button>
+  </header>
+
+  <main>
+    <aside id="panel" aria-label="Map controls">
+      <section aria-labelledby="h-view">
+        <h2 id="h-view">View</h2>
+        <div class="buttons" role="group" aria-label="Vertical exaggeration" id="exaggeration"></div>
+        <div class="buttons">
+          <button type="button" id="top-down" aria-pressed="false">2D top-down</button>
+        </div>
+        <p class="note">Hills hide what is behind them: check the 2D view. The scale bar is shown in 2D only.</p>
+      </section>
+
+      <section aria-labelledby="h-years">
+        <h2 id="h-years">Years</h2>
+        <label for="year-from">From <output id="year-from-value" for="year-from"></output></label>
+        <input type="range" id="year-from" step="1" list="year-ticks" autocomplete="off">
+        <label for="year-to">To <output id="year-to-value" for="year-to"></output></label>
+        <input type="range" id="year-to" step="1" list="year-ticks" autocomplete="off">
+        <datalist id="year-ticks"></datalist>
+        <fieldset>
+          <legend>Match</legend>
+          <label class="check"><input type="radio" name="mode" value="could" checked autocomplete="off">
+            Event could fall in the range</label>
+          <label class="check"><input type="radio" name="mode" value="label" autocomplete="off">
+            Label year only</label>
+        </fieldset>
+        <p id="year-readout" aria-live="polite"></p>
+        <p class="note" id="year-counts"></p>
+      </section>
+
+      <section aria-labelledby="h-layers">
+        <h2 id="h-layers">Layers</h2>
+        <div id="layers"></div>
+      </section>
+
+      <section aria-labelledby="h-list">
+        <h2 id="h-list">Patches</h2>
+        <table id="patch-list">
+          <thead><tr><th scope="col">Year</th><th scope="col">Patch</th><th scope="col">Area, ha</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <details id="about">
+        <summary>About, licences and privacy</summary>
+      </details>
+    </aside>
+
+    <div id="map-wrap">
+      <div id="map" aria-label="Map"></div>
+      <p id="exaggeration-text" role="status">Vertical exaggeration: 1×</p>
+      <p id="message" role="alert" hidden></p>
+    </div>
+  </main>
+
+  <footer id="footer">3D is for viewing, not measuring. Every number comes from the 2D outputs (outputs/M1.7). Terrain: Copernicus GLO-30 DSM (canopy included).</footer>
+
+  <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+  <script type="module">
+    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
+    import { start } from "./app.js";
+    start(maplibregl, window.pmtiles);
+  </script>
+</body>
+</html>

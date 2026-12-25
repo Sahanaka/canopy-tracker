@@ -1,0 +1,542 @@
+{
+ "aoi.km2": {
+  "value": 100,
+  "text": "100",
+  "unit": "km²",
+  "source": {
+   "adr": "0009",
+   "quote": "reports 100.0 km²"
+  },
+  "sha256": "187461f71b3a7d269d5b9db2cc7b4c1a52bf3902f49d861fb49224a2c6b23c5e"
+ },
+ "design.controls": {
+  "value": 50,
+  "text": "50",
+  "unit": "units",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "strata.S3a.n + strata.S3b.n"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "design.mapped_ha": {
+  "value": 104.76,
+  "text": "104.8",
+  "unit": "ha",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "precision.mapped_ha"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "design.units": {
+  "value": 94,
+  "text": "94",
+  "unit": "units",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "sum of strata.*.n"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "design.upper_ha": {
+  "value": 916.178,
+  "text": "916",
+  "unit": "ha",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "precision.upper_ha_if_none_opened"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "design.upper_ratio": {
+  "value": 8.745,
+  "text": "8.7",
+  "unit": "times",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "precision.ratio"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "drop.first_year": {
+  "value": 2005,
+  "text": "2005",
+  "unit": "season-year",
+  "source": {
+   "adr": "0023",
+   "quote": "drop years 2005-2026"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "drop.unsearched_year": {
+  "value": 2004,
+  "text": "2004",
+  "unit": "season-year",
+  "source": {
+   "adr": "0023",
+   "quote": "Openings in 2004 and earlier are not searched"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "era.step_year": {
+  "value": 2013,
+  "text": "2013",
+  "unit": "season-year",
+  "source": {
+   "adr": "0024",
+   "quote": "Only 2013 shows a step"
+  },
+  "sha256": "799faf48a0b19717c7b44e9a99269984fbd17ccd1877d9990cdedffb5aeafff5"
+ },
+ "fdr.percent": {
+  "value": 9,
+  "text": "9",
+  "unit": "%",
+  "source": {
+   "adr": "0025",
+   "quote": "An estimated FDR of about 9 %"
+  },
+  "sha256": "c01f99c2857fe0f96b03ec0fcfcc0d156ded0457c5b66418737c30ac9194f77a"
+ },
+ "floor.drops": {
+  "value": 20,
+  "text": "20",
+  "unit": "components",
+  "source": {
+   "adr": "0028",
+   "quote": "2 rise components against 20 drop components"
+  },
+  "sha256": "ad7cb78955e78cd56f55778e87affd03710c92c246ea57504c4d3d150a3d690d"
+ },
+ "floor.ha": {
+  "value": 1.17,
+  "text": "1.17",
+  "unit": "ha",
+  "source": {
+   "adr": "0028",
+   "quote": "Minimum size 13 cells (1.17 ha)"
+  },
+  "sha256": "ad7cb78955e78cd56f55778e87affd03710c92c246ea57504c4d3d150a3d690d"
+ },
+ "floor.rises": {
+  "value": 2,
+  "text": "2",
+  "unit": "components",
+  "source": {
+   "adr": "0028",
+   "quote": "2 rise components against 20 drop components"
+  },
+  "sha256": "ad7cb78955e78cd56f55778e87affd03710c92c246ea57504c4d3d150a3d690d"
+ },
+ "grid.cells": {
+  "value": 110889,
+  "text": "110,889",
+  "unit": "cells",
+  "source": {
+   "adr": "0023",
+   "quote": "335 x 334 grid of ADR 0017 (110,889 cells"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "grid.res_m": {
+  "value": 30,
+  "text": "30",
+  "unit": "m",
+  "source": {
+   "adr": "0027",
+   "quote": "touch diagonally on a 30 m grid"
+  },
+  "sha256": "a8a04ca20c9cb4083098513bace473d4869781aa0e8bd580c91f2fce12ce1cda"
+ },
+ "ls.baseline_first": {
+  "value": 2000,
+  "text": "2000",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "The baseline covers season-years 2000-2003"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "ls.baseline_last": {
+  "value": 2003,
+  "text": "2003",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "The baseline covers season-years 2000-2003"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "ls.first_year": {
+  "value": 2000,
+  "text": "2000",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "2000 to 2026 (27 composites"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "ls.last_year": {
+  "value": 2026,
+  "text": "2026",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "2000 to 2026 (27 composites"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "ls.min_median_obs": {
+  "value": 4,
+  "text": "4",
+  "unit": "observations",
+  "source": {
+   "adr": "0021",
+   "quote": "The lowest AOI medians are 4 (2000 and 2003)"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "ls.no_valid": {
+  "value": 153,
+  "text": "153",
+  "unit": "acquisitions",
+  "source": {
+   "adr": "0019",
+   "quote": "**153 of 662 scenes (23.1 %) have no valid pixel**"
+  },
+  "sha256": "c3c719dfda03e6dfca016a0c293e1c3b37558e3c088d5e138eaaecadafee5ffe"
+ },
+ "ls.scenes": {
+  "value": 662,
+  "text": "662",
+  "unit": "acquisitions",
+  "source": {
+   "adr": "0019",
+   "quote": "give 662 T1 and **30 T2 acquisitions dropped**"
+  },
+  "sha256": "c3c719dfda03e6dfca016a0c293e1c3b37558e3c088d5e138eaaecadafee5ffe"
+ },
+ "ls.slc_off_year": {
+  "value": 2012,
+  "text": "2012",
+  "unit": "season-year",
+  "source": {
+   "adr": "0021",
+   "quote": "2012 is flagged `slc_off_only` (L7 SLC-off alone)"
+  },
+  "sha256": "aed285e01a892d67a5d92305ad5edcac5e90233a708612c8568497f92e8d35d4"
+ },
+ "m16.cells": {
+  "value": 1164,
+  "text": "1,164",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.n_detected"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.fdr_target": {
+  "value": 10,
+  "text": "10",
+  "unit": "%",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "100 x final.q"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.ha": {
+  "value": 104.76,
+  "text": "104.76",
+  "unit": "ha",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.area_ha"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.k": {
+  "value": 11.5,
+  "text": "11.5",
+  "unit": "multiples of year-pair noise",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.k"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.mask_cells": {
+  "value": 78028,
+  "text": "78,028",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.n_mask_cells"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.n_drop": {
+  "value": 958,
+  "text": "958",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.fdr_uncertainty.n_drop"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.nbr_boundary_hi": {
+  "value": 0.597,
+  "text": "0.60",
+  "unit": "NBR",
+  "source": {
+   "file": "outputs/M1.6/year_pair_stats.csv",
+   "field": "final.k x largest sigma of the searched era_boundary pairs"
+  },
+  "sha256": "3c26db41e63ef15c4cad743ebff1b5869b1c234c507dec2b19672969e2969be4"
+ },
+ "m16.nbr_hi": {
+  "value": 0.538,
+  "text": "0.54",
+  "unit": "NBR",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.nbr_equiv_k_sigma_min_max.1"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.nbr_lo": {
+  "value": 0.314,
+  "text": "0.31",
+  "unit": "NBR",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.nbr_equiv_k_sigma_min_max.0"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m16.no_mirror": {
+  "value": 63,
+  "text": "63",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.6/run_summary.json",
+   "field": "final.n_detected_no_mirror_possible"
+  },
+  "sha256": "b389ab8bec8bcc5eca6ce741e251b435624f4dd0b44d58c28adbeb57f0ba16d4"
+ },
+ "m17.at_mask_edge": {
+  "value": 16,
+  "text": "16",
+  "unit": "patches",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.n_at_mask_edge"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "m17.dropped": {
+  "value": 136,
+  "text": "136",
+  "unit": "components",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.n_dropped"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "m17.dropped_ha": {
+  "value": 33.39,
+  "text": "33.39",
+  "unit": "ha",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.cells_dropped x 0.09 ha"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "m17.kept": {
+  "value": 22,
+  "text": "22",
+  "unit": "patches",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.n_kept"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "m17.kept_ha": {
+  "value": 71.37,
+  "text": "71.37",
+  "unit": "ha",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.area_ha_kept"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "m17.min_cells": {
+  "value": 13,
+  "text": "13",
+  "unit": "cells",
+  "source": {
+   "file": "outputs/M1.7/run_summary.json",
+   "field": "patches.min_cells"
+  },
+  "sha256": "08c43e7fa00acccf4a130bf0a8494b0bb98e030795102d0cf4de33b643ca3d07"
+ },
+ "mask.grass_kept": {
+  "value": 52.81,
+  "text": "52.81",
+  "unit": "% of grass pixels",
+  "source": {
+   "adr": "0023",
+   "quote": "52.81 % of grass-in-both-years pixels stay in the mask"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "mask.share": {
+  "value": 70.37,
+  "text": "70.37",
+  "unit": "% of AOI cells",
+  "source": {
+   "adr": "0023",
+   "quote": "**70.37 %** (78,028 cells)"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "mask.tree_unsearched": {
+  "value": 23.82,
+  "text": "23.82",
+  "unit": "% of AOI cells",
+  "source": {
+   "adr": "0023",
+   "quote": "(26,412 cells, 23.82 % of the AOI) are not searched"
+  },
+  "sha256": "c238045923a18ec4a8d2368e57916b8d69731bd3b2fab443384850fc251575ca"
+ },
+ "shadow.flagged": {
+  "value": 0,
+  "text": "0",
+  "unit": "targets",
+  "source": {
+   "file": "outputs/M1.5/ls_*_shadow.tif",
+   "field": "at the points of data/field/design/targets_M1.9.geojson: targets with shadow_share >= 0.5 in any season-year"
+  },
+  "sha256": "58ffb4845ae0146ba6c5347984b2866546d4f28e61729c0d996417a6de93a4c9"
+ },
+ "shadow.years": {
+  "value": 27,
+  "text": "27",
+  "unit": "season-years",
+  "source": {
+   "file": "outputs/M1.5/ls_*_shadow.tif",
+   "field": "number of layers"
+  },
+  "sha256": "58ffb4845ae0146ba6c5347984b2866546d4f28e61729c0d996417a6de93a4c9"
+ },
+ "stats.level": {
+  "value": 95,
+  "text": "95",
+  "unit": "%",
+  "source": {
+   "adr": "0038",
+   "quote": "with Wilson 95 % limits"
+  },
+  "sha256": "29b2ecc7b00c3e15ed394b937a374b824cadffccdfcc7bb0d2a28e830e40eff1"
+ },
+ "unconfirmed.n": {
+  "value": 7,
+  "text": "7",
+  "unit": "patches",
+  "source": {
+   "adr": "0029",
+   "quote": "7 of 22 patches have most cells season-unconfirmed"
+  },
+  "sha256": "c2c70dbc76ba93c1a1c7f55a47f9981c2f907875b5ae48dee43425bd153335e9"
+ },
+ "viewer.exaggeration": {
+  "value": 1,
+  "text": "1",
+  "unit": "×",
+  "source": {
+   "adr": "0032",
+   "quote": "**Exaggeration:** 1x (default)"
+  },
+  "sha256": "e0a4b4e79a763fceafeb63c7dbe1c66e0b1a1fc11fb5c968484c20b7d813d2ab"
+ },
+ "visit.ctl_hi": {
+  "value": 12,
+  "text": "12",
+  "unit": "units",
+  "source": {
+   "adr": "0039",
+   "quote": "11 or 12 units in each control stratum"
+  },
+  "sha256": "8b643c4c90faf8f7151e9019f97a7dda11e3accb136a12534ca2724ccd16726b"
+ },
+ "visit.ctl_lo": {
+  "value": 11,
+  "text": "11",
+  "unit": "units",
+  "source": {
+   "adr": "0039",
+   "quote": "11 or 12 units in each control stratum"
+  },
+  "sha256": "8b643c4c90faf8f7151e9019f97a7dda11e3accb136a12534ca2724ccd16726b"
+ },
+ "visit.kept": {
+  "value": 10,
+  "text": "10",
+  "unit": "patches",
+  "source": {
+   "adr": "0039",
+   "quote": "about 10 kept patches"
+  },
+  "sha256": "8b643c4c90faf8f7151e9019f97a7dda11e3accb136a12534ca2724ccd16726b"
+ },
+ "visit.units": {
+  "value": 43,
+  "text": "43",
+  "unit": "units",
+  "source": {
+   "adr": "0039",
+   "quote": "the realised sample is schedule positions 1-43"
+  },
+  "sha256": "8b643c4c90faf8f7151e9019f97a7dda11e3accb136a12534ca2724ccd16726b"
+ },
+ "visit.upper_ha_hi": {
+  "value": 1800,
+  "text": "1,800",
+  "unit": "ha",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "highland.field.zone_precision with strata.*.N and n = 11 per control stratum, rounded to 100 ha"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "visit.upper_ha_lo": {
+  "value": 1700,
+  "text": "1,700",
+  "unit": "ha",
+  "source": {
+   "file": "data/field/design/design.json",
+   "field": "highland.field.zone_precision with strata.*.N and n = 12 per control stratum, rounded to 100 ha"
+  },
+  "sha256": "2eb192a3f256e88f6e83e13fc286af4bb639f4142ede3347991dfaae629ec046"
+ },
+ "weak.n": {
+  "value": 3,
+  "text": "3",
+  "unit": "patches",
+  "source": {
+   "adr": "0034",
+   "quote": "The draw holds 3 weak kept patches"
+  },
+  "sha256": "51f0e96286a252ac1f6bc10c3e56d3a62f97f7549fd9af17ea15a0b5b2f822b8"
+ }
+}

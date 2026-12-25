@@ -1,0 +1,62 @@
+name: pages
+
+# Publishes the committed static viewer (viewer/) to GitHub Pages (ADR 0033, roadmap M1.8b).
+# CI cannot build viewer/data/ (outputs/ is git-ignored and needs the network), so this
+# workflow only uploads what highland.viewer.build() already committed.
+#
+# Owner settings this needs (repository Settings):
+#   - Pages > Build and deployment > Source: "GitHub Actions".
+#   - Environments > github-pages > Deployment branches and tags: allow task/M0.0-kit-setup.
+
+on:
+  push:
+    branches: [task/M0.0-kit-setup]
+    paths: ["viewer/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; let a running deployment finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the viewer (manifest present, under 100 MB)
+        run: |
+          set -euo pipefail
+          test -f viewer/index.html
+          test -f viewer/data/manifest.json
+          bytes=$(du -sb viewer | cut -f1)
+          echo "viewer/ is ${bytes} bytes"
+          # CLAUDE.md: keep viewer/ under 100 MB.
+          test "${bytes}" -lt 100000000
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: viewer/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
